@@ -88,3 +88,44 @@ assert_allclose(
   result_cumul$Nh,
   matrix(c(140, 146, 142, 123, NA_real_, NA_real_), nrow = 2)
 )
+
+# Weights follow the subset, and data can contain them.
+quiet <- function(expression) {
+  capture.output(result <- expression)
+  result
+}
+keep <- rep(c(TRUE, TRUE, FALSE), length.out = nrow(data))
+data$w <- seq(0.5, 1.5, length.out = nrow(data))
+data_cumul$w <- data$w[seq_len(nrow(data_cumul))]
+weights <- c("w", "w")
+
+result <- quiet(rdmc("y", "x", "c", weightsvec = weights, subset = keep, data = data))
+result_plot <- quiet(rdmcplot("y", "x", "c", weightsvec = weights, subset = keep, data = data, nodraw = TRUE))
+for (i in 1:2) {
+  cutoff <- c(33, 66)[i]
+  kept <- data[keep & data$c == cutoff, ]
+  assert_allclose(
+    result$Coefs[1, i],
+    rdrobust::rdrobust(kept$y, kept$x, c = cutoff, weights = kept$w)$Estimate[1]
+  )
+  plot <- quiet(rdrobust::rdplot(kept$y, kept$x, c = cutoff, kernel = "uni", weights = kept$w, hide = TRUE))
+  left <- plot$vars_poly[plot$vars_poly[, 1] < cutoff, 2]
+  assert_allclose(result_plot$Yhat0[seq_along(left), i], left)
+}
+
+keep_cumul <- keep[seq_len(nrow(data_cumul))]
+kept <- data_cumul[keep_cumul, ]
+result_cumul <- quiet(rdms("y", "x", cvec, weightsvec = weights, subset = keep_cumul, data = data_cumul))
+assert_allclose(
+  result_cumul$Coefs[1, 1:2],
+  sapply(cvec, function(cutoff) {
+    rdrobust::rdrobust(kept$y, kept$x, c = cutoff, weights = kept$w)$Estimate[1]
+  })
+)
+
+# One covariate can be selected for each cutoff.
+covariate <- cbind(z = cos(seq_len(nrow(data))))
+assert_allclose(
+  quiet(rdmc(data$y, data$x, data$c, covs_mat = covariate, covs_list = list(1, 1)))$Coefs,
+  quiet(rdmc(data$y, data$x, data$c, covs_mat = covariate))$Coefs
+)

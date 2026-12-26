@@ -66,8 +66,8 @@ details.}
 \item{kernelvec}{vector of cutoff-specific kernels. See \code{rdplot()} for
 details.}
 
-\item{weightsvec}{vector of cutoff-specific weights. See \code{rdplot()} for
-details.}
+\item{weightsvec}{vector of length equal to the number of cutoffs indicating
+the names of the variables to be used as weights in each cutoff. See \code{rdplot()} for details.}
 
 \item{covs_mat}{matrix of covariates. See \code{rdplot()} for
 details.}

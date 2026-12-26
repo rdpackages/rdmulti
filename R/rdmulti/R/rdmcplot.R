@@ -39,8 +39,8 @@
 #'   details.
 #' @param kernelvec vector of cutoff-specific kernels. See \code{rdplot()} for
 #'   details.
-#' @param weightsvec vector of cutoff-specific weights. See \code{rdplot()} for
-#'   details.
+#' @param weightsvec vector of length equal to the number of cutoffs indicating
+#'   the names of the variables to be used as weights in each cutoff. See \code{rdplot()} for details.
 #' @param covs_mat matrix of covariates. See \code{rdplot()} for
 #'   details.
 #' @param covs_list list of of covariates to be used in each cutoff.
@@ -205,6 +205,14 @@ rdmcplot <- function(Y,X,C,nbinsmat=NULL,binselectvec=NULL,scalevec=NULL,
       covs_aux <- NULL
     }
 
+    if (!is.null(weightsvec)){
+      weights_source <- eval(parse(text=weightsvec[count]), data, parent.frame())
+      if (!is.null(subset) && length(weights_source)==n.orig) weights_source <- weights_source[subset]
+      weightsc <- weights_source[use]
+    } else{
+      weightsc <- NULL
+    }
+
     aux <- try(rdrobust::rdplot(yc,xc,c=c,
                                 nbins=nbinsmat[count,],
                                 binselect=binselectvec[count],
@@ -212,7 +220,7 @@ rdmcplot <- function(Y,X,C,nbinsmat=NULL,binselectvec=NULL,scalevec=NULL,
                                 p=pvec[count],
                                 h=hmat[count,],
                                 kernel=kernelvec[count],
-                                weights=weightsvec[count],
+                                weights=weightsc,
                                 covs=covs_aux,
                                 covs_eval=covs_evalvec[count],
                                 covs_drop=covs_dropvec[count],

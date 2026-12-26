@@ -227,8 +227,9 @@ rdms <- function(Y,X,C,X2=NULL,zvar=NULL,C2=NULL,rangemat=NULL,xnorm=NULL,
       }
 
       if (!is.null(weightsvec)){
-        weightaux <- weightsvec[c]
-        weightsc <- eval(parse(text=weightaux), parent.frame())[use]
+        weights_source <- eval(parse(text=weightsvec[c]), data, parent.frame())
+        if (!is.null(subset) && length(weights_source)==n.orig) weights_source <- weights_source[subset]
+        weightsc <- weights_source[use]
       } else{
         weightsc <- NULL
       }
@@ -308,8 +309,9 @@ rdms <- function(Y,X,C,X2=NULL,zvar=NULL,C2=NULL,rangemat=NULL,xnorm=NULL,
       }
 
       if (!is.null(weightsvec)){
-        weightaux <- weightsvec[c]
-        weightsc <- eval(parse(text=weightaux), parent.frame())[use]
+        weights_source <- eval(parse(text=weightsvec[c]), data, parent.frame())
+        if (!is.null(subset) && length(weights_source)==n.orig) weights_source <- weights_source[subset]
+        weightsc <- weights_source[use]
       } else{
         weightsc = NULL
       }
