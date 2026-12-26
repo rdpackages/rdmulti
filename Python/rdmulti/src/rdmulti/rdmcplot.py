@@ -280,10 +280,8 @@ def rdmcplot(Y, X, C, nbinsmat=None, binselectvec=None, scalevec=None,
             if ci is not None:
                 ci_l = aux.vars_bins.iloc[:, 7].to_numpy()
                 ci_r = aux.vars_bins.iloc[:, 8].to_numpy()
-                ci_l = np.resize(ci_l, len(Y))
-                ci_r = np.resize(ci_r, len(Y))
-                CI_l[:, count] = ci_l
-                CI_r[:, count] = ci_r
+                CI_l[:len(ci_l), count] = ci_l
+                CI_r[:len(ci_r), count] = ci_r
         finally:
             count += 1
 
@@ -320,13 +318,14 @@ def rdmcplot(Y, X, C, nbinsmat=None, binselectvec=None, scalevec=None,
     # Plots
     #################################################################
     
-    colorlist = ['darkblue', 'darkred', 'darkgreen', 'darkorange', 'gray50', 'khaki4', 'brown3', 'blue', 'darkgoldenrod4', 'cyan4']
+    # Matplotlib does not know the R names gray50, khaki4, brown3, darkgoldenrod4 and cyan4.
+    colorlist = ['darkblue', 'darkred', 'darkgreen', 'darkorange', '#7F7F7F', '#8B864E', '#CD3333', 'blue', '#8B6508', '#008B8B']
 
     if col_bins is None:
         col_bins = colorlist
 
     if pch_bins is None:
-        pch_bins = [1] * cnum
+        pch_bins = ['o'] * cnum
 
     if col_poly is None:
         col_poly = colorlist
@@ -352,7 +351,7 @@ def rdmcplot(Y, X, C, nbinsmat=None, binselectvec=None, scalevec=None,
             color = col_bins[c % len(col_bins)]
             rdmc_plot.plot(Xmean.iloc[:, c].values,
                             Ymean.iloc[:, c].values,
-                            marker='o',
+                            marker=pch_bins[c % len(pch_bins)],
                             mfc='none',
                             color=color,
                             linestyle='None')
@@ -368,8 +367,8 @@ def rdmcplot(Y, X, C, nbinsmat=None, binselectvec=None, scalevec=None,
                                 Ymean.iloc[:, c].values,
                                 yerr=yerr,
                                 color=color,
-                                linestyle='-', 
-                                linewidth=1)
+                                linestyle='None',
+                                elinewidth=1)
 
     if not nopoly:
         for c in range(cnum):

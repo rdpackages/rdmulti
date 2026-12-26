@@ -137,3 +137,29 @@ def test_rdmcplot_illustration_data_shape_is_stable():
         rtol=1e-6,
         atol=1e-6,
     )
+
+
+def test_rdmcplot_confidence_intervals_belong_to_the_bins():
+    y, x, c = multicutoff_data()
+    result = quiet_call(rdmcplot, y, x, c, ci=95, nopoly=True, noxline=True, nodraw=True)
+
+    for mean, lower, upper in zip("Ymean1 Ymean2".split(), "CI_l_1 CI_l_2".split(), "CI_r_1 CI_r_2".split()):
+        bins = result["Ymean"][mean].notna()
+        assert 0 < bins.sum() < 200
+        assert result["CI_l"][lower][~bins].isna().all()
+        assert result["CI_r"][upper][~bins].isna().all()
+        assert (result["CI_l"][lower][bins] <= result["Ymean"][mean][bins]).all()
+        assert (result["CI_r"][upper][bins] >= result["Ymean"][mean][bins]).all()
+    assert all(line.get_linestyle() == "None" for line in result["rdmc_plot"].lines)
+
+
+def test_rdmcplot_draws_ten_cutoffs_and_the_given_markers():
+    rng = np.random.default_rng(1)
+    cutoffs = np.arange(5, 95, 9)
+    c = np.repeat(cutoffs, 200)
+    x = rng.uniform(0, 100, len(c))
+    markers = ["o", "s", "^", "v", "D", "x", "+", "*", "p", "h"]
+    result = quiet_call(rdmcplot, rng.normal(size=len(c)), x, c, pch_bins=markers, nopoly=True, noxline=True, nodraw=True)
+
+    assert len(result["cfail"]) == 0
+    assert [line.get_marker() for line in result["rdmc_plot"].lines] == markers
