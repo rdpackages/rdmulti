@@ -247,15 +247,15 @@ rdmc <- function(Y,X,C,fuzzy=NULL,derivvec=NULL,pooled_opt=NULL,verbose=FALSE,
     }
 
     if (!is.null(weightsvec)){
-      weightaux <- weightsvec[count]
-      weights_source <- eval(parse(text=weightaux), parent.frame())
+      weights_source <- eval(parse(text=weightsvec[count]), data, parent.frame())
+      if (!is.null(subset) && length(weights_source)==n.orig) weights_source <- weights_source[subset]
       weightsc <- weights_source[abs(C-c)<=.Machine$double.eps]
     } else{
       weightsc <- NULL
     }
 
     if (!is.null(covs_mat)){
-      covs_mat_c <- covs_mat[abs(C-c)<=.Machine$double.eps,]
+      covs_mat_c <- covs_mat[abs(C-c)<=.Machine$double.eps,,drop=FALSE]
       if (!is.null(covs_list)){
         covs_aux <- covs_mat_c[,covs_list[[count]]]
       } else{
