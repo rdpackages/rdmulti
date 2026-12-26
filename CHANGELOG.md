@@ -3,6 +3,21 @@
 All notable changes to RDMULTI will be recorded here. This changelog starts
 with the May 2026 modernization baseline.
 
+## [2.0.1] - 2026-12-26
+
+### Fixed
+
+- In R, `rdmc()`, `rdms()`, and `rdmcplot()` now resolve weights in `data` and
+  keep them aligned when `subset` selects or reorders observations. This can
+  change weighted estimates. Fixed selection of a single covariate in
+  `rdmc()` (#17).
+- In Python, the three functions now accept separate left and right
+  bandwidths for each cutoff. Fixed handling of missing cutoffs in `rdmc()`
+  and confidence level labels in `rdmc()` and `rdms()` (#18).
+- In Python, `rdmcplot()` now reports one confidence interval per bin, honors
+  marker choices, and supports the default colors for up to ten cutoffs.
+  Confidence intervals no longer connect bin means across cutoffs (#19).
+
 ## [2.0.0] - 2026-05-15
 
 Modernization release prepared across May 15-16, 2026.
