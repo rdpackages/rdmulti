@@ -12,6 +12,7 @@ import pandas as pd
 import pytest
 
 from rdmulti import rdmc, rdmcplot, rdms
+from rdrobust import rdrobust
 
 
 DATA_DIR = Path(__file__).resolve().parents[2]
@@ -76,6 +77,46 @@ def test_rdmc_matches_illustration_baseline():
         rtol=1e-8,
         atol=1e-8,
     )
+
+
+def test_bandwidths_can_differ_between_sides():
+    y, x, c = multicutoff_data()
+    hmat = [[10, 15], [12, 9]]
+    bmat = [[14, 20], [16, 13]]
+    result = quiet_call(rdmc, y, x, c, hmat=hmat, bmat=bmat)
+    multi = quiet_call(rdms, y, x, [33, 66], hmat=hmat, bmat=bmat)
+    figure = quiet_call(rdmcplot, y, x, c, hmat=hmat, nodraw=True)
+
+    for h, b in ((unbox(result.H), unbox(result.Bbw)), (multi["H"], multi["Bbw"])):
+        np.testing.assert_array_equal(h.iloc[:, :2], np.transpose(hmat))
+        np.testing.assert_array_equal(b.iloc[:, :2], np.transpose(bmat))
+    assert len(figure["cfail"]) == 0
+    for i, cutoff in enumerate((33, 66)):
+        single = quiet_call(rdrobust, y[c == cutoff], x[c == cutoff], c=cutoff, h=hmat[i], b=bmat[i])
+        np.testing.assert_allclose(unbox(result.Coefs).iloc[0, i], single.Estimate.iloc[0, 0])
+        assert figure["X0"].iloc[:, i].min() >= cutoff - hmat[i][0]
+        assert figure["X1"].iloc[:, i].max() <= cutoff + hmat[i][1]
+
+
+def test_rdmc_ignores_missing_cutoffs():
+    y, x, c = multicutoff_data()
+    c = c.astype(float).copy()
+    c[:50] = np.nan
+    result = quiet_call(rdmc, y, x, c)
+
+    assert len(result.cfail) == 0
+    assert unbox(result.Coefs).columns.tolist() == ["1", "2", "weighted", "pooled"]
+
+
+def test_header_shows_the_confidence_level(capsys):
+    y, x, c = multicutoff_data()
+    rdmc(y, x, c, level=90)
+    rdmc(y, x, c, level=90, conventional=True)
+    rdms(y, x, [33, 66], level=90)
+    output = capsys.readouterr().out
+
+    assert output.count("90% CI") == 3
+    assert "95% CI" not in output
 
 
 def test_rdms_matches_cumulative_cutoff_baseline():

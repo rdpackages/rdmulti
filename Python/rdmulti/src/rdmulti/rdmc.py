@@ -21,6 +21,15 @@ def _resolve_data_matrix(value, data):
             return data[list(value)]
     return value
 
+def _left_right(value, cnum):
+    """Return one row for each cutoff, with the values for the left and the right side."""
+    if value is None:
+        return np.repeat(None, cnum)
+    value = np.asarray(value)
+    if value.ndim == 1 and len(value) == cnum:
+        value = value.reshape(-1, 1)
+    return np.broadcast_to(value, (cnum, 2)).copy()
+
 def rdmc(Y,X,C,fuzzy=None,derivvec=None,pooled_opt=None,verbose=False,
             pvec=None,qvec=None,hmat=None,bmat=None,rhovec=None,
             covs_mat=None,covs_list=None,covs_dropvec=None,kernelvec=None,weightsvec=None,
@@ -139,7 +148,7 @@ def rdmc(Y,X,C,fuzzy=None,derivvec=None,pooled_opt=None,verbose=False,
     if (np.nanmax(C)>=np.nanmax(X)) or (np.nanmin(C)<=np.nanmin(X)):
         raise Exception('Cutoff variable outside range of running variable')
 
-    clist = np.sort(np.unique(C))
+    clist = np.unique(C[~np.isnan(C)])
     cnum = len(clist)
 
     Xc = X - C
@@ -151,17 +160,9 @@ def rdmc(Y,X,C,fuzzy=None,derivvec=None,pooled_opt=None,verbose=False,
     if bwcheckvec is None: bwcheckvec = np.repeat(None,cnum)
 
 
-    if hmat is not None:
-        if np.isscalar(hmat): hmat = np.full((cnum, 2), hmat)
-        elif len(hmat)==cnum : hmat = np.column_stack((hmat,hmat))
-        elif len(hmat)==2: hmat = np.tile(hmat,(cnum,1))
-    else: hmat = np.repeat(None,cnum)
+    hmat = _left_right(hmat, cnum)
     
-    if bmat is not None:
-        if np.isscalar(bmat): bmat = np.full((cnum, 2), bmat)
-        elif len(bmat)==cnum : bmat = np.column_stack((bmat,bmat))
-        elif len(bmat)==2: bmat = np.tile(bmat,(cnum,1))
-    else: bmat = np.repeat(None,cnum)
+    bmat = _left_right(bmat, cnum)
 
     if weightsvec is not None:
         weightsvec = np.asarray(weightsvec).reshape(len(Y),-1)
@@ -345,7 +346,7 @@ def rdmc(Y,X,C,fuzzy=None,derivvec=None,pooled_opt=None,verbose=False,
         print('Cutoff'.ljust(11),
               'Coef.'.ljust(8),
               'P-value'.ljust(16),
-              '95% CI'.ljust(16),
+              f'{level}% CI'.ljust(16),
               'hl'.ljust(9),
               'hr'.ljust(9),
               'Nh'.ljust(5), 
@@ -392,7 +393,7 @@ def rdmc(Y,X,C,fuzzy=None,derivvec=None,pooled_opt=None,verbose=False,
         print('Cutoff'.ljust(11),
               'Coef.'.ljust(8),
               'P-value'.ljust(16),
-              '95% CI'.ljust(16),
+              f'{level}% CI'.ljust(16),
               'hl'.ljust(9),
               'hr'.ljust(9),
               'Nh'.ljust(5), 
