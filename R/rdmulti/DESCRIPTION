@@ -1,8 +1,8 @@
 Package: rdmulti
 Type: Package
 Title: Robust Local Polynomial Methods for RD Designs with Multiple Cutoffs or Multiple Scores
-Version: 2.0.0
-Date: 2026-05-15
+Version: 2.0.1
+Date: 2026-12-26
 Authors@R: c(person(given = c("Matias", "D."),
                       family = "Cattaneo",
                       role = c("aut", "cre"),
