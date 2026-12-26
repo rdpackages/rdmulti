@@ -4,6 +4,7 @@
 import numpy as np
 import pandas  as pd
 from rdrobust import rdrobust
+from rdmulti.rdmc import _left_right
 
 def _resolve_data_arg(value, data):
     if data is not None and isinstance(value, str):
@@ -171,17 +172,9 @@ def rdms(Y, X, C, X2=None, zvar=None, C2=None, rangemat=None, xnorm=None,
     else:
         rangemat = np.column_stack((np.full(cnum, -np.inf), np.full(cnum, np.inf)))
 
-    if hmat is not None:
-        if np.isscalar(hmat): hmat = np.full((cnum, 2), hmat)
-        elif len(hmat)==cnum : hmat = np.column_stack((hmat,hmat))
-        elif len(hmat)==2: hmat = np.tile(hmat,(cnum,1))   
-    else: hmat = np.repeat(None,cnum)
+    hmat = _left_right(hmat, cnum)
     
-    if bmat is not None:
-        if np.isscalar(bmat): bmat = np.full((cnum, 2), bmat)
-        elif len(bmat)==cnum : bmat = np.column_stack((bmat,bmat))
-        elif len(bmat)==2: bmat = np.tile(bmat,(cnum,1))
-    else: bmat = np.repeat(None,cnum)
+    bmat = _left_right(bmat, cnum)
 
     if weightsvec is not None:
         weightsvec = np.asarray(weightsvec)
@@ -409,7 +402,7 @@ def rdms(Y, X, C, X2=None, zvar=None, C2=None, rangemat=None, xnorm=None,
     print('Cutoff'.ljust(16),
             'Coef.'.ljust(8),
             'P-value'.ljust(16),
-            '95% CI'.ljust(16),
+            f'{level}% CI'.ljust(16),
             'hl'.ljust(9),
             'hr'.ljust(9),
             'Nh'.ljust(5)), 

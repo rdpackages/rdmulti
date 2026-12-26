@@ -6,6 +6,7 @@ import pandas as pd
 import matplotlib.pyplot as plt
 from matplotlib.figure import Figure
 from rdrobust import rdplot
+from rdmulti.rdmc import _left_right
 
 def _resolve_data_arg(value, data):
     if data is not None and isinstance(value, str):
@@ -124,10 +125,10 @@ def rdmcplot(Y, X, C, nbinsmat=None, binselectvec=None, scalevec=None,
     try: C = np.array(C, dtype = 'float64')
     except: raise Exception('C has to be numeric')
 
-    if np.max(C) >= np.max(X) or np.min(C) <= np.min(X):
+    if np.nanmax(C) >= np.nanmax(X) or np.nanmin(C) <= np.nanmin(X):
         raise ValueError("Cutoff variable outside range of running variable")
 
-    clist = np.sort(np.unique(C))
+    clist = np.unique(C[~np.isnan(C)])
     cnum = len(clist)
 
     D = np.asarray(X >= C, dtype=float)
@@ -136,25 +137,14 @@ def rdmcplot(Y, X, C, nbinsmat=None, binselectvec=None, scalevec=None,
         pvec = np.repeat(4, cnum)
 
     if hmat is not None:
-        if np.isscalar(hmat): hmat = np.full((cnum, 2), hmat)
-        elif len(hmat)==cnum : hmat = np.column_stack((hmat,hmat))
-        elif len(hmat)==2: hmat = np.tile(hmat,(cnum,1))
+        hmat = _left_right(hmat, cnum)
         haux = hmat
     else:
         hmat = np.repeat(None,cnum)
         haux = np.full((cnum, 2), np.inf)
 
-    if nbinsmat is None:
-        nbinsmat = np.repeat(None,cnum)
-    else:
-        if nbinsmat.ndim == 1:
-            nbinsmat = np.repeat(nbinsmat, 2).reshape(cnum, 2)
-
-    if supportmat is None:
-        supportmat = np.repeat(None,cnum)
-    else:
-        if supportmat.ndim == 1:
-            supportmat = np.repeat(supportmat, 2).reshape(cnum, 2)
+    nbinsmat = _left_right(nbinsmat, cnum)
+    supportmat = _left_right(supportmat, cnum)
 
     if binselectvec is None:
         binselectvec = np.repeat('esmv', cnum)
