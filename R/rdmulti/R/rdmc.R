@@ -206,7 +206,9 @@ rdmc <- function(Y,X,C,fuzzy=NULL,derivvec=NULL,pooled_opt=NULL,verbose=FALSE,
 
   aux1 <- paste0('rdrobust::rdrobust(Y,Xc,,fuzzy=fuzzy,',pooled_opt,')')
 
-  rdr <- eval(parse(text=aux1))
+  aux1 <- parse(text=aux1)[[1]]
+  if (!('level' %in% names(aux1))) aux1$level <- level
+  rdr <- eval(aux1)
 
   hl <- rdr$bws[1,1]
   hr <- rdr$bws[1,2]

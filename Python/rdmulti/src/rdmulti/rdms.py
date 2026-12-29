@@ -377,9 +377,9 @@ def rdms(Y, X, C, X2=None, zvar=None, C2=None, rangemat=None, xnorm=None,
 
     if xnorm is not None:
 
-        if pooled_opt is None: pooled_opt =''
-        else: pooled_opt = "," + pooled_opt
-        rdr_tmp = eval(f'rdrobust(Y, xnorm, fuzzy=fuzzy{pooled_opt})')
+        pooled_opt = {} if pooled_opt is None else eval(f'dict({pooled_opt})')
+        pooled_opt.setdefault('level', level)
+        rdr_tmp = rdrobust(Y, xnorm, fuzzy=fuzzy, **pooled_opt)
         
         B[0,cnum] = rdr_tmp.Estimate.iloc[0,1]
         V[0,cnum] = rdr_tmp.se.iloc[2,0]**2

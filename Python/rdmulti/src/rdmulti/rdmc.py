@@ -206,9 +206,9 @@ def rdmc(Y,X,C,fuzzy=None,derivvec=None,pooled_opt=None,verbose=False,
     # Calculate pooled estimate
     #################################################################
 
-    if pooled_opt is None: pooled_opt =''
-    else: pooled_opt = "," + pooled_opt
-    rdr = eval(f'rdrobust(Y,Xc,fuzzy=fuzzy{pooled_opt})')
+    pooled_opt = {} if pooled_opt is None else eval(f'dict({pooled_opt})')
+    pooled_opt.setdefault('level', level)
+    rdr = rdrobust(Y,Xc,fuzzy=fuzzy, **pooled_opt)
 
     hl, hr = rdr.bws.iloc[0].values
     Nhl, Nhr = rdr.N_h

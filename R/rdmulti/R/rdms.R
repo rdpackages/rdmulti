@@ -385,7 +385,9 @@ rdms <- function(Y,X,C,X2=NULL,zvar=NULL,C2=NULL,rangemat=NULL,xnorm=NULL,
 
     aux1 <- paste0('rdrobust::rdrobust(Y,xnorm,fuzzy=fuzzy,',pooled_opt,')')
 
-    rdr <- eval(parse(text=aux1))
+    aux1 <- parse(text=aux1)[[1]]
+    if (!('level' %in% names(aux1))) aux1$level <- level
+    rdr <- eval(aux1)
 
     B[1,cnum+1] <- rdr$Estimate[2]
     V[1,cnum+1] <- rdr$se[3]^2
