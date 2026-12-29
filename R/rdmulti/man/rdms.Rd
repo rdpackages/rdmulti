@@ -56,9 +56,11 @@ rdms(
 
 \item{zvar}{if X2 is specified, treatment indicator.}
 
-\item{C2}{if specified, second vector of cutoffs.}
+\item{C2}{second cutoff coordinate. When \code{C} and \code{C2} name data columns,
+complete pairs are deduplicated in order of first appearance.}
 
-\item{rangemat}{matrix of cutoff-specific ranges for the running variable.}
+\item{rangemat}{lower and upper bounds per cutoff, on the original running variable for
+one score or on signed distance for two scores.}
 
 \item{xnorm}{normalized running variable to estimate pooled effect.}
 
@@ -67,8 +69,11 @@ rdms(
 \item{derivvec}{vector of cutoff-specific order of derivatives. See
 \code{rdrobust()} for details.}
 
-\item{pooled_opt}{options to be passed to \code{rdrobust()} to calculate
-pooled estimand.}
+\item{pooled_opt}{named options for the pooled \code{rdrobust()} call, supplied as a string
+of literals such as \code{"h=20, level=99"} or a named list. The pooled
+fit inherits \code{level} and \code{cluster} unless overridden. Use a
+list for computed values and supply observation vectors before applying
+\code{subset}.}
 
 \item{pvec}{vector of cutoff-specific polynomial orders. See
 \code{rdrobust()} for details.}
@@ -87,7 +92,7 @@ for details.}
 
 \item{covs_mat}{matrix of covariates. See \code{rdplot()} for details.}
 
-\item{covs_list}{list of of covariates to be used in each cutoff.}
+\item{covs_list}{list of covariates to be used in each cutoff.}
 
 \item{covs_dropvec}{vector indicating whether collinear covariates should be
 dropped at each cutoff. See \code{rdrobust()} for details.}
@@ -95,8 +100,8 @@ dropped at each cutoff. See \code{rdrobust()} for details.}
 \item{kernelvec}{vector of cutoff-specific kernels. See \code{rdrobust()} for
 details.}
 
-\item{weightsvec}{vector of length equal to the number of cutoffs indicating
-the names of the variables to be used as weights in each cutoff. See \code{rdrobust()} for details.}
+\item{weightsvec}{variable names or numeric weights, with one column shared by all cutoffs
+or one per cutoff. Supply weights before applying \code{subset}.}
 
 \item{bwselectvec}{vector of cutoff-specific bandwidth selection methods. See
 \code{rdrobust()} for details.}
@@ -114,7 +119,7 @@ cutoff. See \code{rdrobust()} for details.}
 \code{rdrobust()} for details.}
 
 \item{bwrestrictvec}{vector indicating whether computed bandwidths are
-restricted to the range or runvar at each cutoff. See \code{rdrobust()} for
+restricted to the range of the running variable at each cutoff. See \code{rdrobust()} for
 details.}
 
 \item{stdvarsvec}{vector indicating whether variables are standardized at
@@ -126,7 +131,8 @@ methods. See \code{rdrobust()} for details.}
 \item{nnmatchvec}{vector of cutoff-specific nearest neighbors for variance
 estimation. See \code{rdrobust()} for details.}
 
-\item{cluster}{cluster ID variable. See \code{rdrobust()} for details.}
+\item{cluster}{cluster ID variable for cutoff-specific and pooled fits. Use
+\code{pooled_opt = list(cluster = NULL)} for an unclustered pooled fit.}
 
 \item{ginv.tolvec}{vector of cutoff-specific tolerances for generalized
 inverse calculations. See \code{rdrobust()} for details.}
@@ -148,10 +154,14 @@ p-values and confidence intervals.}
 }
 \value{
 \item{B}{vector of bias-corrected coefficients}
-\item{V}{variance-covariance matrix of the estimators} \item{Coefs}{vector of
+\item{V}{vector of robust variances} \item{Coefs}{vector of
 conventional coefficients} \item{Nh}{vector of sample sizes within bandwidth
 at each cutoff} \item{CI}{bias corrected confidence intervals}
 \item{H}{bandwidth used at each cutoff} \item{Pv}{vector of robust p-values}
+\item{V_cl}{conventional variances}
+\item{CI_cl}{conventional confidence intervals}
+\item{Pv_cl}{conventional p-values}
+\item{Bbw}{bias bandwidths to the left and right of each cutoff}
 }
 \description{
 \code{rdms()} implements point estimation and robust bias-corrected inference
@@ -163,7 +173,7 @@ cumulative-cutoff designs and designs with two running variables.
 X <- runif(1000,0,100)
 C <- c(33,66)
 Y <- (1+X)*(X<C[1])+(0.8+0.8*X)*(X>=C[1]&X<C[2])+(1.2+1.2*X)*(X>=C[2]) + rnorm(1000)
-# rmds: basic syntax
+# rdms with default options
 tmp <- rdms(Y,X,C)
 
 

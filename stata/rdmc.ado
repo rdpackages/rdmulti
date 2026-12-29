@@ -1,6 +1,6 @@
 ********************************************************************************
 * RDMC: analysis of Regression Discontinuity Designs with multiple cutoffs
-* !version 2.0.0 2026-05-15
+* !version 2.1.0 2026-12-29
 * Authors: Matias Cattaneo, Rocío Titiunik, Gonzalo Vazquez-Bare
 ********************************************************************************
 
@@ -23,6 +23,10 @@ program define rdmc, eclass sortpreserve
 ********************************************************************************
 	
 	marksample touse, novarlist
+	if `level'<=0 | `level'>=100 {
+		di as error "level() must be between 0 and 100"
+		exit 198
+	}
 	
 	tokenize `varlist'
 	local yvar `1' 
@@ -51,6 +55,7 @@ program define rdmc, eclass sortpreserve
 	
 	qui levelsof `cvar' if `touse', local(cutoff_list)
 	local n_cutoffs: word count `cutoff_list'
+	if !`n_cutoffs' error 2000
 	
 	if "`derivvar'"!=""{
 		capture confirm numeric variable `derivvar'
@@ -107,8 +112,7 @@ program define rdmc, eclass sortpreserve
 			exit 125
 		}
 		if "`hrightvar'"==""{
-			tempvar hrightvar
-			qui gen `hrightvar' = `hvar'
+			local hrightvar `hvar'
 		}
 		else {
 			capture confirm numeric variable `hrightvar'
@@ -138,8 +142,7 @@ program define rdmc, eclass sortpreserve
 			exit 125
 		}
 		if "`brightvar'"==""{
-			tempvar brightvar
-			qui gen `brightvar' = `bvar'
+			local brightvar `bvar'
 		}
 		else {
 			capture confirm numeric variable `brightvar'
@@ -347,27 +350,24 @@ program define rdmc, eclass sortpreserve
 	if "`nochecks'"!="" local nochecks_opt "nochecks"
 	if "`nowarnings'"!="" local nowarnings_opt "nowarnings"
 	
-	tempname b V
+	local pool_level_opt "level(`level')"
+	if regexm(lower("`pooled_opt'"), "(^|[ ,])level *[(]") local pool_level_opt ""
+
+	tempname b V sampsis coefs CI_rb CI_cl pv_rb pv_cl SE_rb SE_cl H B b_bc b_cl Vdiag Vdiag_cl weights c_failed
 	mat `b' = J(1,1,.)
 	mat `V' = J(1,1,0)
 	
-	mat b_bc = J(1,1,.)
-	mat Vdiag_rb = J(1,1,0)
-	mat b_cl = J(1,1,.)
-	mat Vdiag_cl = J(1,1,0)
-	
-	
-	mat sampsis = J(2,`n_cutoffs'+2,.)
-	mat weights = J(1,`n_cutoffs',.)
-	mat coefs = J(1,`n_cutoffs'+2,.)
-	mat CI_rb = J(2,`n_cutoffs'+2,.)
-	mat CI_cl = J(2,`n_cutoffs'+2,.)
-	mat H = J(2,`n_cutoffs'+2,.)
-	mat B = J(2,`n_cutoffs'+2,.)
-	mat pv_rb = J(1,`n_cutoffs'+2,.)
-	mat pv_cl = J(1,`n_cutoffs'+2,.)
-	mat SE_rb = J(1,`n_cutoffs'+2,.)
-	mat SE_cl = J(1,`n_cutoffs'+2,.)
+	mat `sampsis' = J(2,`n_cutoffs'+2,.)
+	mat `weights' = J(1,`n_cutoffs',.)
+	mat `coefs' = J(1,`n_cutoffs'+2,.)
+	mat `CI_rb' = J(2,`n_cutoffs'+2,.)
+	mat `CI_cl' = J(2,`n_cutoffs'+2,.)
+	mat `H' = J(2,`n_cutoffs'+2,.)
+	mat `B' = J(2,`n_cutoffs'+2,.)
+	mat `pv_rb' = J(1,`n_cutoffs'+2,.)
+	mat `pv_cl' = J(1,`n_cutoffs'+2,.)
+	mat `SE_rb' = J(1,`n_cutoffs'+2,.)
+	mat `SE_cl' = J(1,`n_cutoffs'+2,.)
 	
 
 ********************************************************************************
@@ -378,7 +378,8 @@ program define rdmc, eclass sortpreserve
 		local quietlylocal "quietly"
 	}
 	
-	`quietlylocal' rdrobust `yvar' `rv_norm' if `touse', `pooled_opt' `fuzzy_opt' level(`level') `all_opt' `detail_opt' `vleverage_opt' `nochecks_opt' `nowarnings_opt'
+	`quietlylocal' rdrobust `yvar' `rv_norm' if `touse', `pooled_opt' `fuzzy_opt' `pool_level_opt' `all_opt' `detail_opt' `vleverage_opt' `nochecks_opt' `nowarnings_opt'
+	local pool_level = e(level)
 	
 	local se_rb_pooled = e(se_tau_rb)
 	local tau_bc_pooled = e(tau_bc)
@@ -388,21 +389,21 @@ program define rdmc, eclass sortpreserve
 	local tau_bc_pooled_cl = e(tau_cl)
 	local V_bc_pooled_cl = e(se_tau_cl)^2
 	
-	mat coefs[1,`n_cutoffs'+2] = e(tau_cl)
-	mat CI_rb[1,`n_cutoffs'+2] = e(ci_l_rb)
-	mat CI_rb[2,`n_cutoffs'+2] = e(ci_r_rb)
-	mat CI_cl[1,`n_cutoffs'+2] = e(ci_l_cl)
-	mat CI_cl[2,`n_cutoffs'+2] = e(ci_r_cl)
-	mat H[1,`n_cutoffs'+2] = e(h_l)
-	mat H[2,`n_cutoffs'+2] = e(h_r)
-	mat B[1,`n_cutoffs'+2] = e(b_l)
-	mat B[2,`n_cutoffs'+2] = e(b_r)
-	mat sampsis[1,`n_cutoffs'+2] = e(N_h_l)
-	mat sampsis[2,`n_cutoffs'+2] = e(N_h_r)
-	mat pv_rb[1,`n_cutoffs'+2] = e(pv_rb)
-	mat pv_cl[1,`n_cutoffs'+2] = e(pv_cl)
-	mat SE_rb[1,`n_cutoffs'+2] = e(se_tau_rb)
-	mat SE_cl[1,`n_cutoffs'+2] = e(se_tau_cl)
+	mat `coefs'[1,`n_cutoffs'+2] = e(tau_cl)
+	mat `CI_rb'[1,`n_cutoffs'+2] = e(ci_l_rb)
+	mat `CI_rb'[2,`n_cutoffs'+2] = e(ci_r_rb)
+	mat `CI_cl'[1,`n_cutoffs'+2] = e(ci_l_cl)
+	mat `CI_cl'[2,`n_cutoffs'+2] = e(ci_r_cl)
+	mat `H'[1,`n_cutoffs'+2] = e(h_l)
+	mat `H'[2,`n_cutoffs'+2] = e(h_r)
+	mat `B'[1,`n_cutoffs'+2] = e(b_l)
+	mat `B'[2,`n_cutoffs'+2] = e(b_r)
+	mat `sampsis'[1,`n_cutoffs'+2] = e(N_h_l)
+	mat `sampsis'[2,`n_cutoffs'+2] = e(N_h_r)
+	mat `pv_rb'[1,`n_cutoffs'+2] = e(pv_rb)
+	mat `pv_cl'[1,`n_cutoffs'+2] = e(pv_cl)
+	mat `SE_rb'[1,`n_cutoffs'+2] = e(se_tau_rb)
+	mat `SE_cl'[1,`n_cutoffs'+2] = e(se_tau_cl)
 	
 
 	
@@ -411,7 +412,6 @@ program define rdmc, eclass sortpreserve
 ********************************************************************************
 	
 	local count = 1
-	local count_ok = 1
 	local count_fail = 0
 	foreach cutoff of local cutoff_list{
 
@@ -465,8 +465,8 @@ program define rdmc, eclass sortpreserve
 		}
 		
 		if "`weightsvar'"!=""{
-			local weights = `weightsvar'[`count']
-			local weights_opt "weights(`weights')"
+			local weight_name = `weightsvar'[`count']
+			local weights_opt "weights(`weight_name')"
 		}
 		
 		if "`bwselectvar'"!=""{
@@ -510,126 +510,130 @@ program define rdmc, eclass sortpreserve
 		}
 
 		
-		capture rdrobust `yvar' `rv_norm' if abs(`cvar'-`cutoff')<=c(epsfloat) & `touse', `deriv_opt' `p_opt' `q_opt' `h_opt' `b_opt' `rho_opt' `covs_opt' `covs_drop_opt' ///
+		capture rdrobust `yvar' `rv_norm' if `cvar'==`cutoff' & `touse', `deriv_opt' `p_opt' `q_opt' `h_opt' `b_opt' `rho_opt' `covs_opt' `covs_drop_opt' ///
 																		         `k_opt' `weights_opt' `bwselect_opt' `vce_opt' `scalepar_opt' `scaleregul_opt' ///
 																		         `fuzzy_opt'  level(`level') `masspoints_opt' `bwcheck_opt' `bwrestrict_opt' `stdvars_opt' ///
 																				 `all_opt' `detail_opt' `vleverage_opt' `nochecks_opt' `nowarnings_opt'
 		
+		local fit_rc = _rc
 		local colname "`colname' c`count'"
 		
-		if _rc!=0 | e(se_tau_rb)==.{
+		if `fit_rc'!=0 | missing(e(se_tau_rb)){
 			if `count_fail'==0{
-				mat c_failed = J(1,1,`cutoff')
+				mat `c_failed' = J(1,1,`cutoff')
 			}
 			else{
-				mat c_failed = (c_failed,`cutoff')
+				mat `c_failed' = (`c_failed',`cutoff')
 			}
 			local ++count_fail
 		}
 		else {
 			
 			local colname_aux "`colname_aux' c`count'"
+			* Only compare IDs from fits that use the same cluster variable.
+			local id "`e(clustvar)'"
+			if "`id'"!="" {
+				local group : list posof "`id'" in cluster_vars
+				if !`group' {
+					local cluster_vars "`cluster_vars' `id'"
+					local group : word count `cluster_vars'
+					tempvar used_`group'
+					qui gen byte `used_`group'' = 0
+				}
+				qui replace `used_`group'' = 1 if `touse' & `cvar'==`cutoff' & !missing(`id')
+			}
 
-			if `count_ok'==1{				
-				mat b_bc = e(tau_bc)
-				mat coefs_aux = e(tau_cl)
-				mat Vdiag = e(se_tau_rb)^2
-				mat b_cl = e(tau_cl)
-				mat Vdiag_cl = e(se_tau_cl)^2
-			}
-			else{
-				mat b_bc= (b_bc,e(tau_bc))
-				mat coefs_aux= (coefs_aux,e(tau_cl))
-				mat Vdiag = (Vdiag,e(se_tau_rb)^2)
-				mat b_cl= (b_cl,e(tau_cl))
-				mat Vdiag_cl = (Vdiag_cl,e(se_tau_cl)^2)
-			}		
+			mat `b_bc' = (nullmat(`b_bc'),e(tau_bc))
+			mat `Vdiag' = (nullmat(`Vdiag'),e(se_tau_rb)^2)
+			mat `b_cl' = (nullmat(`b_cl'),e(tau_cl))
+			mat `Vdiag_cl' = (nullmat(`Vdiag_cl'),e(se_tau_cl)^2)
+
+			mat `coefs'[1,`count'] = e(tau_cl)
+			mat `CI_rb'[1,`count'] = e(ci_l_rb)
+			mat `CI_rb'[2,`count'] = e(ci_r_rb)
+			mat `CI_cl'[1,`count'] = e(ci_l_cl)
+			mat `CI_cl'[2,`count'] = e(ci_r_cl)
+			mat `H'[1,`count'] = e(h_l)
+			mat `H'[2,`count'] = e(h_r)
+			mat `B'[1,`count'] = e(b_l)
+			mat `B'[2,`count'] = e(b_r)
+			mat `sampsis'[1,`count'] = e(N_h_l)
+			mat `sampsis'[2,`count'] = e(N_h_r)
+			mat `pv_rb'[1,`count'] = e(pv_rb)
+			mat `pv_cl'[1,`count'] = e(pv_cl)
+			mat `SE_rb'[1,`count'] = e(se_tau_rb)
+			mat `SE_cl'[1,`count'] = e(se_tau_cl)
 			
-			mat coefs[1,`count'] = e(tau_cl)
-			mat CI_rb[1,`count'] = e(ci_l_rb)
-			mat CI_rb[2,`count'] = e(ci_r_rb)
-			mat CI_cl[1,`count'] = e(ci_l_cl)
-			mat CI_cl[2,`count'] = e(ci_r_cl)
-			mat H[1,`count'] = e(h_l)
-			mat H[2,`count'] = e(h_r)
-			mat B[1,`count'] = e(b_l)
-			mat B[2,`count'] = e(b_r)
-			mat sampsis[1,`count'] = e(N_h_l)
-			mat sampsis[2,`count'] = e(N_h_r)
-			mat pv_rb[1,`count'] = e(pv_rb)
-			mat pv_cl[1,`count'] = e(pv_cl)
-			mat SE_rb[1,`count'] = e(se_tau_rb)
-			mat SE_cl[1,`count'] = e(se_tau_cl)
-			
-			if `count_ok'==1{				
-				mat sampsis_aux = (e(N_h_l) \ e(N_h_r))
-			}
-			else{
-				mat sampsis_aux = (sampsis_aux[1,1..colsof(sampsis_aux)],e(N_h_l) \ sampsis_aux[2,1..colsof(sampsis_aux)],e(N_h_r))
-			}
-			
-			local ++count_ok			
 		}
-		
 		local ++count
 	}
 
 	* Compute weights
 		
-	mata: st_matrix("weights",colsum(st_matrix("sampsis")[,1..cols(st_matrix("sampsis"))-2])/sum(colsum(st_matrix("sampsis")[,1..cols(st_matrix("sampsis"))-2])))
-	mata: st_matrix("weights_aux",colsum(st_matrix("sampsis_aux")[,1..cols(st_matrix("sampsis_aux"))])/sum(colsum(st_matrix("sampsis_aux")[,1..cols(st_matrix("sampsis_aux"))])))
-	
-	* Compute weighted average of cutoff-specific effects
-	
-	mata: varmat_aux_weight = st_matrix("Vdiag")
-	mata: varmat_weight = diag(varmat_aux_weight)
-	mata: st_matrix("Vmat_aux_weight",varmat_weight)
-	
-	mata: varmat_aux_weight_cl = st_matrix("Vdiag_cl")
-	mata: varmat_weight_cl = diag(varmat_aux_weight_cl)
-	mata: st_matrix("Vmat_aux_weight_cl",varmat_weight_cl)
-	
-	mata: st_numscalar("tweight",st_matrix("coefs_aux")[1,1..cols(st_matrix("coefs_aux"))]*st_matrix("weights_aux")')
-	
-	mata: st_numscalar("tweight_bc",st_matrix("b_bc")[1,1..cols(st_matrix("b_bc"))]*st_matrix("weights_aux")')
-	mata: st_numscalar("Vweight_bc",(st_matrix("weights_aux"):^2)*diagonal(st_matrix("Vmat_aux_weight")[1..rows(st_matrix("Vmat_aux_weight")),1..cols(st_matrix("Vmat_aux_weight"))]))	
-	mata: st_numscalar("Vweight_cl",(st_matrix("weights_aux"):^2)*diagonal(st_matrix("Vmat_aux_weight_cl")[1..rows(st_matrix("Vmat_aux_weight_cl")),1..cols(st_matrix("Vmat_aux_weight_cl"))]))	
-	
-	mata: st_numscalar("Nweight_l",rowsum(st_matrix("sampsis_aux")[1,1..cols(st_matrix("sampsis_aux"))]))
-	mata: st_numscalar("Nweight_r",rowsum(st_matrix("sampsis_aux")[2,1..cols(st_matrix("sampsis_aux"))]))
+	if `count_fail' == `n_cutoffs' {
+		di as error "rdrobust failed at every cutoff"
+		exit 2000
+	}
+	local Nweight_l = 0
+	local Nweight_r = 0
+	forvalues i=1/`n_cutoffs' {
+		if !missing(`sampsis'[1,`i']) {
+			local Nweight_l = `Nweight_l' + `sampsis'[1,`i']
+			local Nweight_r = `Nweight_r' + `sampsis'[2,`i']
+		}
+	}
+	local tweight = 0
+	local tweight_bc = 0
+	local Vweight_bc = 0
+	local Vweight_cl = 0
+	local j = 0
+	forvalues i=1/`n_cutoffs' {
+		mat `weights'[1,`i'] = 0
+		if missing(`sampsis'[1,`i']) continue
+		local ++j
+		local w = (`sampsis'[1,`i'] + `sampsis'[2,`i'])/(`Nweight_l' + `Nweight_r')
+		mat `weights'[1,`i'] = `w'
+		local tweight = `tweight' + `w'*`b_cl'[1,`j']
+		local tweight_bc = `tweight_bc' + `w'*`b_bc'[1,`j']
+		local Vweight_bc = `Vweight_bc' + `w'^2*`Vdiag'[1,`j']
+		local Vweight_cl = `Vweight_cl' + `w'^2*`Vdiag_cl'[1,`j']
+	}
 
-	local tstat_weight = tweight_bc/sqrt(Vweight_bc)
-	local pval_weight = 2*(1-normal(abs(`tstat_weight')))
-	local ci_l_weight = tweight_bc - invnormal(1-(1-`level'/100)/2)*sqrt(Vweight_bc)
-	local ci_r_weight = tweight_bc + invnormal(1-(1-`level'/100)/2)*sqrt(Vweight_bc)
-	
-	local tstat_weight_cl = tweight/sqrt(Vweight_cl)
-	local pval_weight_cl = 2*(1-normal(abs(`tstat_weight_cl')))
-	local ci_l_weight_cl = tweight - invnormal(1-(1-`level'/100)/2)*sqrt(Vweight_cl)
-	local ci_r_weight_cl = tweight + invnormal(1-(1-`level'/100)/2)*sqrt(Vweight_cl)
+	local tstat_weight = `tweight_bc'/sqrt(`Vweight_bc')
+	local pval_weight = 2*normal(-abs(`tstat_weight'))
+	local ci_l_weight = `tweight_bc' - invnormal(1-(1-`level'/100)/2)*sqrt(`Vweight_bc')
+	local ci_r_weight = `tweight_bc' + invnormal(1-(1-`level'/100)/2)*sqrt(`Vweight_bc')
 
-	mat b_bc = (b_bc,tweight_bc)
-	mat Vdiag = (Vdiag,Vweight_bc)
-	mat b_cl = (b_cl,tweight)
-	mat Vdiag_cl = (Vdiag_cl,Vweight_cl)
-	
-	mat coefs[1,`n_cutoffs'+1] = tweight
-	mat CI_rb[1,`n_cutoffs'+1] = `ci_l_weight'
-	mat CI_rb[2,`n_cutoffs'+1] = `ci_r_weight'
-	mat CI_cl[1,`n_cutoffs'+1] = `ci_l_weight_cl'
-	mat CI_cl[2,`n_cutoffs'+1] = `ci_r_weight_cl'
-	mat sampsis[1,`n_cutoffs'+1] = Nweight_l
-	mat sampsis[2,`n_cutoffs'+1] = Nweight_r
-	mat pv_rb[1,`n_cutoffs'+1] = `pval_weight'
-	mat pv_cl[1,`n_cutoffs'+1] = `pval_weight_cl'
+	local tstat_weight_cl = `tweight'/sqrt(`Vweight_cl')
+	local pval_weight_cl = 2*normal(-abs(`tstat_weight_cl'))
+	local ci_l_weight_cl = `tweight' - invnormal(1-(1-`level'/100)/2)*sqrt(`Vweight_cl')
+	local ci_r_weight_cl = `tweight' + invnormal(1-(1-`level'/100)/2)*sqrt(`Vweight_cl')
+
+	mat `b_bc' = (`b_bc',`tweight_bc')
+	mat `Vdiag' = (`Vdiag',`Vweight_bc')
+	mat `b_cl' = (`b_cl',`tweight')
+	mat `Vdiag_cl' = (`Vdiag_cl',`Vweight_cl')
+
+	mat `coefs'[1,`n_cutoffs'+1] = `tweight'
+	mat `CI_rb'[1,`n_cutoffs'+1] = `ci_l_weight'
+	mat `CI_rb'[2,`n_cutoffs'+1] = `ci_r_weight'
+	mat `CI_cl'[1,`n_cutoffs'+1] = `ci_l_weight_cl'
+	mat `CI_cl'[2,`n_cutoffs'+1] = `ci_r_weight_cl'
+	mat `sampsis'[1,`n_cutoffs'+1] = `Nweight_l'
+	mat `sampsis'[2,`n_cutoffs'+1] = `Nweight_r'
+	mat `pv_rb'[1,`n_cutoffs'+1] = `pval_weight'
+	mat `pv_cl'[1,`n_cutoffs'+1] = `pval_weight_cl'
 
 	
+	mat `SE_rb'[1,`n_cutoffs'+1] = sqrt(`Vweight_bc')
+	mat `SE_cl'[1,`n_cutoffs'+1] = sqrt(`Vweight_cl')
+
 	* Add pooled values to ereturn matrices
 	
-	mat b_bc= (b_bc,`tau_bc_pooled')
-	mat Vdiag = (Vdiag,`V_bc_pooled')
-	mat b_cl= (b_cl,`tau_bc_pooled_cl')
-	mat Vdiag_cl = (Vdiag_cl,`V_bc_pooled_cl')
+	mat `b_bc'= (`b_bc',`tau_bc_pooled')
+	mat `Vdiag' = (`Vdiag',`V_bc_pooled')
+	mat `b_cl'= (`b_cl',`tau_bc_pooled_cl')
+	mat `Vdiag_cl' = (`Vdiag_cl',`V_bc_pooled_cl')
 	
 
 ********************************************************************************
@@ -637,20 +641,15 @@ program define rdmc, eclass sortpreserve
 ********************************************************************************
 	
 	if "`conventional'"==""{	
-		mat `b' = b_bc
-		mata: varmat_aux = st_matrix("Vdiag")
-		mata: varmat = diag(varmat_aux)
-		mata: st_matrix("Vmat_aux",varmat)
-		mat `V' = Vmat_aux
+		mat `b' = `b_bc'
+		mat `V' = diag(`Vdiag')
+		local infer rb
 	}
-	else{
-		mat `b' = b_cl
-		mata: varmat_aux = st_matrix("Vdiag_cl")
-		mata: varmat = diag(varmat_aux)
-		mata: st_matrix("Vmat_aux",varmat)
-		mat `V' = Vmat_aux
+	else {
+		mat `b' = `b_cl'
+		mat `V' = diag(`Vdiag_cl')
+		local infer cl
 	}
-	
 	
 ********************************************************************************
 ** Display results
@@ -665,6 +664,8 @@ program define rdmc, eclass sortpreserve
 		di as text "Cutoff-specific RD estimation with conventional inference"
 	}
 	
+	local show_ci `CI_`infer''
+	local show_pv `pv_`infer''
 	local count = 1
 	di as text "{hline 12}{c TT}{hline 67}"
 	di as text "{ralign 12:Cutoff}" as text _col(10) "{c |}"	_col(18) "Coef." 					_col(27) "P>|z|"  				_col(34)  "[`level'% Conf. Int.]"	_col(55) "hl" 	_col(62) "hr"		_col(70) "Nh"				_col(75) "Weight"
@@ -672,29 +673,42 @@ program define rdmc, eclass sortpreserve
 
 	if "`conventional'" == ""{
 		foreach c of local cutoff_list{
-			di as res %12.3f `c'  		as text _col(10) "{c |}"	as res	_col(13) %9.3f coefs[1,`count'] 		_col(20)  %8.2f pv_rb[1,`count']	_col(33) %8.2f CI_rb[1,`count'] %8.2f CI_rb[2,`count']				_col(51) %7.2f H[1,`count'] 			_col(58) %7.2f H[2,`count']			_col(66) %6.0f sampsis[1,`count']+sampsis[2,`count'] 				_col(72) %9.3f weights[1,`count']			
+			di as res %12.3f `c'  		as text _col(10) "{c |}"	as res	_col(13) %9.3f `coefs'[1,`count'] 		_col(20)  %8.2f `pv_rb'[1,`count']	_col(33) %8.2f `CI_rb'[1,`count'] %8.2f `CI_rb'[2,`count']				_col(51) %7.2f `H'[1,`count'] 			_col(58) %7.2f `H'[2,`count']			_col(66) %6.0f `sampsis'[1,`count']+`sampsis'[2,`count'] 				_col(72) %9.3f `weights'[1,`count']
 			local ++count
 		}	
 	}
 	else{
 		foreach c of local cutoff_list{
-			di as res %12.3f `c'  		as text _col(10) "{c |}"	as res	_col(13) %9.3f coefs[1,`count'] 		_col(20)  %8.2f pv_cl[1,`count']	_col(33) %8.2f CI_cl[1,`count'] %8.2f CI_cl[2,`count']				_col(51) %7.2f H[1,`count'] 			_col(58) %7.2f H[2,`count']			_col(66) %6.0f sampsis[1,`count']+sampsis[2,`count'] 				_col(72) %9.3f weights[1,`count']			
+			di as res %12.3f `c'  		as text _col(10) "{c |}"	as res	_col(13) %9.3f `coefs'[1,`count'] 		_col(20)  %8.2f `pv_cl'[1,`count']	_col(33) %8.2f `CI_cl'[1,`count'] %8.2f `CI_cl'[2,`count']				_col(51) %7.2f `H'[1,`count'] 			_col(58) %7.2f `H'[2,`count']			_col(66) %6.0f `sampsis'[1,`count']+`sampsis'[2,`count'] 				_col(72) %9.3f `weights'[1,`count']
 			local ++count
 		}
 	}
 	
 	
 	di as text "{hline 12}{c +}{hline 67}"
-	di as res "{ralign 12:Weighted}"  		as text _col(10) "{c |}"	as res	_col(13) %9.3f coefs[1,`n_cutoffs'+1]	_col(20)  %8.2f pv_rb[1,`n_cutoffs'+1]	_col(33) %8.2f CI_rb[1,`n_cutoffs'+1] %8.2f CI_rb[2,`n_cutoffs'+1] 	_col(51) %7.2f .					_col(58) %7.2f .					_col(66) %6.0f sampsis[1,`n_cutoffs'+1]+sampsis[2,`n_cutoffs'+1]	_col(80) "."				
-	di as res "{ralign 12:Pooled}"  		as text _col(10) "{c |}"	as res	_col(13) %9.3f coefs[1,`n_cutoffs'+2] 	_col(20)  %8.2f pv_rb[1,`n_cutoffs'+2]	_col(33) %8.2f CI_rb[1,`n_cutoffs'+2] %8.2f CI_rb[2,`n_cutoffs'+2] 	_col(51) %7.2f H[1,`n_cutoffs'+2] 	_col(58) %7.2f H[2,`n_cutoffs'+2]	_col(66) %6.0f sampsis[1,`n_cutoffs'+2]+sampsis[2,`n_cutoffs'+2] 	_col(80) "."			
+	di as res "{ralign 12:Weighted}"  		as text _col(10) "{c |}"	as res	_col(13) %9.3f `coefs'[1,`n_cutoffs'+1]	_col(20)  %8.2f `show_pv'[1,`n_cutoffs'+1]	_col(33) %8.2f `show_ci'[1,`n_cutoffs'+1] %8.2f `show_ci'[2,`n_cutoffs'+1] 	_col(51) %7.2f .					_col(58) %7.2f .					_col(66) %6.0f `sampsis'[1,`n_cutoffs'+1]+`sampsis'[2,`n_cutoffs'+1]	_col(80) "."
+	di as res "{ralign 12:Pooled}"  		as text _col(10) "{c |}"	as res	_col(13) %9.3f `coefs'[1,`n_cutoffs'+2] 	_col(20)  %8.2f `show_pv'[1,`n_cutoffs'+2]	_col(33) %8.2f `show_ci'[1,`n_cutoffs'+2] %8.2f `show_ci'[2,`n_cutoffs'+2] 	_col(51) %7.2f `H'[1,`n_cutoffs'+2] 	_col(58) %7.2f `H'[2,`n_cutoffs'+2]	_col(66) %6.0f `sampsis'[1,`n_cutoffs'+2]+`sampsis'[2,`n_cutoffs'+2] 	_col(80) "."
 
 	di as text "{hline 12}{c BT}{hline 67}"
 	
+	local group = 0
+	foreach id of local cluster_vars {
+		local ++group
+		tempvar low high
+		qui egen double `low' = min(`cvar') if `used_`group'', by(`id')
+		qui egen double `high' = max(`cvar') if `used_`group'', by(`id')
+		qui count if `low' < `high'
+		if r(N) {
+			di as text "Clusters span cutoffs. Weighted standard errors assume independent cutoff estimates."
+			continue, break
+		}
+	}
+	if `pool_level' != `level' di as text "Pooled CI uses `pool_level'%."
 	if "`covsvar'" != ""{
 		di as text "Covariate-adjusted estimates."
 	}
 	
-	if `count_fail>0'{
+	if `count_fail'>0{
 		di as error "Warning: rdrobust could not run in one or more cutoffs."
 		di as error "See {stata matlist e(c_failed)} for details."
 	}
@@ -706,58 +720,39 @@ program define rdmc, eclass sortpreserve
 	
 	if "`plot'"!=""{
 	
-		capture drop _aux_*
-		tempvar aux_count aux_ci_l aux_ci_r aux_pooled aux_ci_l_w aux_ci_r_w aux_w aux_cutoffs aux_tag
-		
+		tempvar aux_count aux_cutoffs aux_tag aux_ci_l aux_ci_r aux_pooled
+		tempvar aux_ci_l_w aux_ci_r_w aux_w estimate lower upper weight
 		qui egen `aux_tag' = tag(`cvar') if `touse'
-		qui gen `aux_cutoffs' = `cvar' if `aux_tag'==1
+		qui gen double `aux_cutoffs' = `cvar' if `aux_tag'==1
 		sort `aux_cutoffs'
-		
-		qui gen `aux_count' = _n in 1/`n_cutoffs'		
-		
-		* Plot coefficients
-		
-		qui gen `aux_pooled' = coefs[1,`n_cutoffs'+2] in 1/`n_cutoffs'
+		qui gen `aux_count' = _n in 1/`n_cutoffs'
+		qui gen double `aux_pooled' = `coefs'[1,`n_cutoffs'+2] in 1/`n_cutoffs'
+		qui gen double `aux_w' = `coefs'[1,`n_cutoffs'+1] in 1/`n_cutoffs'
+		qui gen double `aux_ci_l' = `show_ci'[1,`n_cutoffs'+2] in 1/`n_cutoffs'
+		qui gen double `aux_ci_r' = `show_ci'[2,`n_cutoffs'+2] in 1/`n_cutoffs'
+		qui gen double `aux_ci_l_w' = `show_ci'[1,`n_cutoffs'+1] in 1/`n_cutoffs'
+		qui gen double `aux_ci_r_w' = `show_ci'[2,`n_cutoffs'+1] in 1/`n_cutoffs'
+		qui gen double `estimate' = `coefs'[1,_n] in 1/`n_cutoffs'
+		qui gen double `lower' = `show_ci'[1,_n] in 1/`n_cutoffs'
+		qui gen double `upper' = `show_ci'[2,_n] in 1/`n_cutoffs'
+		qui gen double `weight' = `weights'[1,_n] in 1/`n_cutoffs'
 
-		if "`conventional'"==""{
-			qui gen `aux_ci_l' = CI_rb[1,`n_cutoffs'+2] in 1/`n_cutoffs'
-			qui gen `aux_ci_r' = CI_rb[2,`n_cutoffs'+2] in 1/`n_cutoffs'
-			qui gen `aux_ci_l_w' = CI_rb[1,`n_cutoffs'+1] in 1/`n_cutoffs'
-			qui gen `aux_ci_r_w' = CI_rb[2,`n_cutoffs'+1] in 1/`n_cutoffs'	
-		}
-		else{
-			qui gen `aux_ci_l' = CI_cl[1,`n_cutoffs'+2] in 1/`n_cutoffs'
-			qui gen `aux_ci_r' = CI_cl[2,`n_cutoffs'+2] in 1/`n_cutoffs'
-			qui gen `aux_ci_l_w' = CI_cl[1,`n_cutoffs'+1] in 1/`n_cutoffs'
-			qui gen `aux_ci_r_w' = CI_cl[2,`n_cutoffs'+1] in 1/`n_cutoffs'
-		}
-		
-		qui gen `aux_w' = coefs[1,`n_cutoffs'+1] in 1/`n_cutoffs'
-		mat Ct = coefs[1,2...]
-		mat Ct = Ct'
-		mat CIt = CI_rb[1...,2...]
-		mat CIt = CIt'
-		svmat Ct, names(_aux_coefs)
-		svmat CIt, names(_aux_ci)
 		twoway (rarea `aux_ci_r' `aux_ci_l' `aux_cutoffs', sort color(gs11%40)) ///
 			   (rarea `aux_ci_r_w' `aux_ci_l_w' `aux_cutoffs', sort color(maroon%30)) ///
-			   (rcap _aux_ci1 _aux_ci2 `aux_cutoffs', lcolor(navy)) ///
-			   (scatter _aux_coefs1 `aux_cutoffs', mcolor(navy)) ///
+			   (rcap `lower' `upper' `aux_cutoffs', lcolor(navy)) ///
+			   (scatter `estimate' `aux_cutoffs', mcolor(navy)) ///
 			   (line `aux_pooled' `aux_cutoffs', lcolor(gs6)) ///
    			   (line `aux_w' `aux_cutoffs', lcolor(maroon)), ///
 			   name(coefs, replace) ///
 			   xtitle("Cutoff") ytitle("Treatment effect") ///
-			   legend(order(4 "Cutoff-specific estimates" 3 "`level'% CI" 5 "Pooled with `level'% CI" 6 "Weighted with `level'% CI" )) `graph_opt'
+			   legend(order(4 "Cutoff-specific estimates" 3 "`level'% CI" 5 "Pooled with `pool_level'% CI" 6 "Weighted with `level'% CI" )) `graph_opt'
 		
 		* Plot weights
 		
-		mat Wt = weights'
-		svmat Wt, names(_aux_weights)
-		twoway bar _aux_weights1 `aux_count', xtitle("Cutoff") ytitle("Weight") ///
+		twoway bar `weight' `aux_count', xtitle("Cutoff") ytitle("Weight") ///
 											  ylabel(0(.2)1) ///
 											  name(weights, replace) barwidth(.5)
 		
-		drop _aux_*
 	}
 	
 
@@ -765,56 +760,54 @@ program define rdmc, eclass sortpreserve
 ** Return values
 ********************************************************************************
 
-	matname weights `colname', columns(.) explicit
+	matname `weights' `colname', columns(.) explicit
 
 	local colname "`colname' weighted pooled"
 	local colname_aux "`colname_aux' weighted pooled"
 
 	matname `b' `colname_aux', columns(.) explicit
-	matname coefs `colname', columns(.) explicit
-	matname sampsis `colname', columns(.) explicit
-	matname sampsis "left right", rows(.) explicit
-	matname H `colname', columns(.) explicit
-	matname H "left right", rows(.) explicit
-	matname CI_rb `colname', columns(.) explicit
-	matname pv_rb `colname', columns(.) explicit
-	
 	matname `V' `colname_aux', explicit
 	
+	foreach result in sampsis coefs CI_rb CI_cl pv_rb pv_cl SE_rb SE_cl H B {
+		matname ``result'' `colname', columns(.) explicit
+	}
+	foreach result in sampsis H B {
+		matname ``result'' "left right", rows(.) explicit
+	}
 	ereturn post `b' `V'
 	
-	ereturn scalar tau_weight = coefs[1,`n_cutoffs'+1]
-	ereturn scalar se_weight_rb = sqrt(Vweight_bc)
-	ereturn scalar pv_weight_rb = pv_rb[1,`n_cutoffs'+1]
-	ereturn scalar ci_weight_l = CI_rb[1,`n_cutoffs'+1]
-	ereturn scalar ci_weight_r = CI_rb[2,`n_cutoffs'+1]
-	ereturn scalar N_h_l_weight = sampsis[1,`n_cutoffs'+1]
-	ereturn scalar N_h_r_weight = sampsis[2,`n_cutoffs'+1]
-	ereturn scalar tau_pool = coefs[1,`n_cutoffs'+2]
+	ereturn scalar tau_weight = `coefs'[1,`n_cutoffs'+1]
+	ereturn scalar se_weight_rb = sqrt(`Vweight_bc')
+	ereturn scalar pv_weight_rb = `pv_rb'[1,`n_cutoffs'+1]
+	ereturn scalar ci_weight_l = `CI_rb'[1,`n_cutoffs'+1]
+	ereturn scalar ci_weight_r = `CI_rb'[2,`n_cutoffs'+1]
+	ereturn scalar N_h_l_weight = `sampsis'[1,`n_cutoffs'+1]
+	ereturn scalar N_h_r_weight = `sampsis'[2,`n_cutoffs'+1]
+	ereturn scalar tau_pool = `coefs'[1,`n_cutoffs'+2]
 	ereturn scalar se_pool_rb = `se_rb_pooled'
-	ereturn scalar pv_pool_rb = pv_rb[1,`n_cutoffs'+2]
-	ereturn scalar ci_weight_l = CI_rb[1,`n_cutoffs'+2]
-	ereturn scalar ci_weight_r = CI_rb[2,`n_cutoffs'+2]
-	ereturn scalar h_l = H[1,`n_cutoffs'+2]
-	ereturn scalar h_r = H[2,`n_cutoffs'+2]
-	ereturn scalar N_h_r_pool = sampsis[1,`n_cutoffs'+2]
-	ereturn scalar N_h_l_pool = sampsis[2,`n_cutoffs'+2]
+	ereturn scalar pv_pool_rb = `pv_rb'[1,`n_cutoffs'+2]
+	ereturn scalar ci_pool_l = `CI_rb'[1,`n_cutoffs'+2]
+	ereturn scalar ci_pool_r = `CI_rb'[2,`n_cutoffs'+2]
+	ereturn scalar h_l = `H'[1,`n_cutoffs'+2]
+	ereturn scalar h_r = `H'[2,`n_cutoffs'+2]
+	ereturn scalar N_h_l_pool = `sampsis'[1,`n_cutoffs'+2]
+	ereturn scalar N_h_r_pool = `sampsis'[2,`n_cutoffs'+2]
 	
 	if `count_fail'>0{
-		ereturn matrix c_failed = c_failed	
+		ereturn matrix c_failed = `c_failed'
 	}
-	
-	ereturn matrix sampsis = sampsis
-	ereturn matrix weights = weights
-	ereturn matrix B = B
-	ereturn matrix H = H
-	ereturn matrix SE_cl = SE_cl
-	ereturn matrix SE_rb = SE_rb
-	ereturn matrix CI_cl = CI_cl
-	ereturn matrix CI_rb = CI_rb
-	ereturn matrix pv_cl = pv_cl
-	ereturn matrix pv_rb = pv_rb
-	ereturn matrix coefs = coefs
+
+	ereturn matrix sampsis = `sampsis'
+	ereturn matrix weights = `weights'
+	ereturn matrix B = `B'
+	ereturn matrix H = `H'
+	ereturn matrix SE_cl = `SE_cl'
+	ereturn matrix SE_rb = `SE_rb'
+	ereturn matrix CI_cl = `CI_cl'
+	ereturn matrix CI_rb = `CI_rb'
+	ereturn matrix pv_cl = `pv_cl'
+	ereturn matrix pv_rb = `pv_rb'
+	ereturn matrix coefs = `coefs'
 	
 	ereturn local cmd "rdmc"
 	

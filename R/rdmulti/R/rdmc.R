@@ -1,6 +1,6 @@
 ###################################################################
 # rdmc: point estimation and robust bias-corrected inference for multi-cutoff designs
-# !version 2.0.0 15-May-2026
+# !version 2.1.0 29-Dec-2026
 # Authors: Matias Cattaneo, Rocio Titiunik, Gonzalo Vazquez-Bare
 ###################################################################
 
@@ -28,8 +28,11 @@
 #' @param fuzzy specifies a fuzzy design. See \code{rdrobust()} for details.
 #' @param derivvec vector of cutoff-specific order of derivatives. See
 #'   \code{rdrobust()} for details.
-#' @param pooled_opt options to be passed to \code{rdrobust()} to calculate
-#'   pooled estimand.
+#' @param pooled_opt named options for the pooled \code{rdrobust()} call, supplied as a string
+#'   of literals such as \code{"h=20, level=99"} or a named list. The pooled
+#'   fit inherits \code{level} and \code{cluster} unless overridden. Use a
+#'   list for computed values and supply observation vectors before applying
+#'   \code{subset}.
 #' @param verbose displays the output from \code{rdrobust} for estimating the
 #'   pooled estimand.
 #' @param pvec vector of cutoff-specific polynomial orders. See
@@ -49,8 +52,8 @@
 #'   dropped at each cutoff. See \code{rdrobust()} for details.
 #' @param kernelvec vector of cutoff-specific kernels. See \code{rdrobust()} for
 #'   details.
-#' @param weightsvec vector of length equal to the number of cutoffs indicating
-#'   the names of the variables to be used as weights in each cutoff. See \code{rdrobust()} for details.
+#' @param weightsvec variable names or numeric weights, with one column shared by all cutoffs
+#'   or one per cutoff. Supply weights before applying \code{subset}.
 #' @param bwselectvec vector of cutoff-specific bandwidth selection methods. See
 #'   \code{rdrobust()} for details.
 #' @param scaleparvec vector of cutoff-specific scale parameters. See
@@ -62,7 +65,7 @@
 #' @param bwcheckvec vector indicating the value of bwcheck at each cutoff. See
 #'   \code{rdrobust()} for details.
 #' @param bwrestrictvec vector indicating whether computed bandwidths are
-#'   restricted to the range or runvar at each cutoff. See \code{rdrobust()} for
+#'   restricted to the range of the running variable at each cutoff. See \code{rdrobust()} for
 #'   details.
 #' @param stdvarsvec vector indicating whether variables are standardized at
 #'   each cutoff. See \code{rdrobust()} for details.
@@ -70,7 +73,10 @@
 #'   methods. See \code{rdrobust()} for details.
 #' @param nnmatchvec vector of cutoff-specific nearest neighbors for variance
 #'   estimation. See \code{rdrobust()} for details.
-#' @param cluster cluster ID variable. See \code{rdrobust()} for details.
+#' @param cluster cluster ID variable for cutoff-specific and pooled fits. Weighted
+#'   standard errors assume independent cutoff estimates. A warning is issued
+#'   when clusters span cutoffs. Use \code{pooled_opt = list(cluster = NULL)}
+#'   for an unclustered pooled fit.
 #' @param ginv.tolvec vector of cutoff-specific tolerances for generalized
 #'   inverse calculations. See \code{rdrobust()} for details.
 #' @param sharpbwvec vector indicating whether fuzzy RD bandwidth selection
@@ -91,7 +97,7 @@
 #' \item{ci.rb.l}{left limit of robust bias corrected CI for pooled estimate}
 #' \item{ci.rb.r}{right limit of robust bias corrected CI for pooled estimate}
 #' \item{hl}{bandwidth to the left of the cutoff for pooled estimate}
-#' \item{hr}{bandwidth to the right of the cutofffor pooled estimate}
+#' \item{hr}{bandwidth to the right of the cutoff for pooled estimate}
 #' \item{Nhl}{sample size within bandwidth to the left of the cutoff for pooled estimate}
 #' \item{Nhr}{sample size within bandwidth to the right of the cutoff for pooled estimate}
 #' \item{B}{vector of bias-corrected estimates}
@@ -102,6 +108,10 @@
 #' \item{CI}{robust bias-corrected confidence intervals}
 #' \item{H}{matrix of bandwidths}
 #' \item{Pv}{vector of robust p-values}
+#' \item{V_cl}{conventional variances}
+#' \item{CI_cl}{conventional confidence intervals}
+#' \item{Pv_cl}{conventional p-values}
+#' \item{Bbw}{bias bandwidths to the left and right of each cutoff}
 #' \item{rdrobust.results}{results from rdrobust for pooled estimate}
 #' \item{cfail}{Cutoffs where rdrobust() encountered problems}
 #'
@@ -139,7 +149,12 @@ rdmc <- function(Y,X,C,fuzzy=NULL,derivvec=NULL,pooled_opt=NULL,verbose=FALSE,
     if (!is.null(covs_mat) && is.character(covs_mat)) covs_mat <- data[,covs_mat,drop=FALSE]
   }
 
+  if (length(level) != 1L || !is.finite(level) || level <= 0 || level >= 100)
+    stop("level must be between 0 and 100")
   n.orig <- length(Y)
+  inputs <- list(X, C, fuzzy, cluster, covs_mat)
+  if (any(vapply(inputs, function(x) !is.null(x) && NROW(x) != n.orig, logical(1))))
+    stop("Observation vectors must have one value per observation")
   if (!is.null(subset)){
     Y <- Y[subset]
     X <- X[subset]
@@ -150,35 +165,34 @@ rdmc <- function(Y,X,C,fuzzy=NULL,derivvec=NULL,pooled_opt=NULL,verbose=FALSE,
   }
 
   if (!is.numeric(C)){stop('C has to be numeric')}
+  if (!any(is.finite(C))) stop("No nonmissing cutoffs")
   if (max(C,na.rm=TRUE)>=max(X,na.rm=TRUE) | min(C,na.rm=TRUE)<=min(X,na.rm=TRUE)){stop('cutoff variable outside range of running variable')}
 
   clist <- sort(unique(C))
   cnum <- length(clist)
+  weightsvec <- .rd_weights(weightsvec, data, parent.frame(), subset, n.orig, cnum)
 
   Xc <- X - C
 
-  if (!is.null(hmat)){
-    if (is.null(dim(hmat))){
-      hmat <- matrix(hmat,nrow=cnum,ncol=2)
-    }
-  }
-  if (!is.null(bmat)){
-    if (is.null(dim(bmat))){
-      bmat <- matrix(bmat,nrow=cnum,ncol=2)
-    }
-  }
-  if (is.null(covs_dropvec)) covs_dropvec <- rep(TRUE,cnum)
-  if (is.null(kernelvec)) kernelvec <- rep('tri',cnum)
-  if (is.null(bwselectvec)) bwselectvec <- rep('mserd',cnum)
-  if (is.null(vcevec)) vcevec <- rep('nn',cnum)
-  if (is.null(nnmatchvec)) nnmatchvec <- rep(3,cnum)
-  if (is.null(scaleparvec)) scaleparvec <- rep(1,cnum)
-  if (is.null(scaleregulvec)) scaleregulvec <- rep(1,cnum)
-  if (is.null(masspointsvec)) masspointsvec <- rep('adjust',cnum)
-  if (is.null(bwrestrictvec)) bwrestrictvec <- rep(TRUE,cnum)
-  if (is.null(stdvarsvec)) stdvarsvec <- rep(FALSE,cnum)
-  if (is.null(ginv.tolvec)) ginv.tolvec <- rep(1e-20,cnum)
-  if (is.null(sharpbwvec)) sharpbwvec <- rep(FALSE,cnum)
+  hmat <- .rd_sides(hmat, cnum)
+  bmat <- .rd_sides(bmat, cnum)
+  derivvec <- .rd_per_cutoff(derivvec, cnum)
+  pvec <- .rd_per_cutoff(pvec, cnum)
+  qvec <- .rd_per_cutoff(qvec, cnum)
+  rhovec <- .rd_per_cutoff(rhovec, cnum)
+  bwcheckvec <- .rd_per_cutoff(bwcheckvec, cnum)
+  covs_dropvec <- .rd_per_cutoff(covs_dropvec, cnum, TRUE)
+  kernelvec <- .rd_per_cutoff(kernelvec, cnum, 'tri')
+  bwselectvec <- .rd_per_cutoff(bwselectvec, cnum, 'mserd')
+  vcevec <- .rd_per_cutoff(vcevec, cnum, 'nn')
+  nnmatchvec <- .rd_per_cutoff(nnmatchvec, cnum, 3)
+  scaleparvec <- .rd_per_cutoff(scaleparvec, cnum, 1)
+  scaleregulvec <- .rd_per_cutoff(scaleregulvec, cnum, 1)
+  masspointsvec <- .rd_per_cutoff(masspointsvec, cnum, 'adjust')
+  bwrestrictvec <- .rd_per_cutoff(bwrestrictvec, cnum, TRUE)
+  stdvarsvec <- .rd_per_cutoff(stdvarsvec, cnum, FALSE)
+  ginv.tolvec <- .rd_per_cutoff(ginv.tolvec, cnum, 1e-20)
+  sharpbwvec <- .rd_per_cutoff(sharpbwvec, cnum, FALSE)
   if (!is.null(covs_mat)){
     covs_mat <- as.matrix(covs_mat)
     if (!is.null(covs_list)){
@@ -204,11 +218,8 @@ rdmc <- function(Y,X,C,fuzzy=NULL,derivvec=NULL,pooled_opt=NULL,verbose=FALSE,
   # Calculate pooled estimate
   #################################################################
 
-  aux1 <- paste0('rdrobust::rdrobust(Y,Xc,,fuzzy=fuzzy,',pooled_opt,')')
-
-  aux1 <- parse(text=aux1)[[1]]
-  if (!('level' %in% names(aux1))) aux1$level <- level
-  rdr <- eval(aux1)
+  pooled <- .rd_pooled(pooled_opt, level, cluster, data, subset, n.orig)
+  rdr <- do.call(rdrobust::rdrobust, c(list(Y, Xc, fuzzy=fuzzy), pooled))
 
   hl <- rdr$bws[1,1]
   hr <- rdr$bws[1,2]
@@ -235,31 +246,26 @@ rdmc <- function(Y,X,C,fuzzy=NULL,derivvec=NULL,pooled_opt=NULL,verbose=FALSE,
   count_fail <- 0
   for (c in clist){
 
-    yc <- Y[abs(C-c)<=.Machine$double.eps]
-    xc <- Xc[abs(C-c)<=.Machine$double.eps]
+    use <- which(C == c)
+    yc <- Y[use]
+    xc <- Xc[use]
     if (!is.null(fuzzy)){
-      fuzzyc <- fuzzy[abs(C-c)<=.Machine$double.eps]
+      fuzzyc <- fuzzy[use]
     } else {
       fuzzyc <- NULL
     }
     if (!is.null(cluster)){
-      cc <- cluster[abs(C-c)<=.Machine$double.eps]
+      cc <- cluster[use]
     } else {
       cc <- NULL
     }
 
-    if (!is.null(weightsvec)){
-      weights_source <- eval(parse(text=weightsvec[count]), data, parent.frame())
-      if (!is.null(subset) && length(weights_source)==n.orig) weights_source <- weights_source[subset]
-      weightsc <- weights_source[abs(C-c)<=.Machine$double.eps]
-    } else{
-      weightsc <- NULL
-    }
+    weightsc <- if (!is.null(weightsvec)) weightsvec[use,count]
 
     if (!is.null(covs_mat)){
-      covs_mat_c <- covs_mat[abs(C-c)<=.Machine$double.eps,,drop=FALSE]
+      covs_mat_c <- covs_mat[use,,drop=FALSE]
       if (!is.null(covs_list)){
-        covs_aux <- covs_mat_c[,covs_list[[count]]]
+        covs_aux <- covs_mat_c[,covs_list[[count]],drop=FALSE]
       } else{
         covs_aux <- covs_mat_c
       }
@@ -294,7 +300,6 @@ rdmc <- function(Y,X,C,fuzzy=NULL,derivvec=NULL,pooled_opt=NULL,verbose=FALSE,
                                       level=level),
                    silent=TRUE)
 
-    #if (class(rdr.tmp)!="try-error"){
     if (!inherits(rdr.tmp,'try-error')){
       B[1,count] <- rdr.tmp$Estimate[2]
       V[1,count] <- rdr.tmp$se[3]^2
@@ -318,34 +323,32 @@ rdmc <- function(Y,X,C,fuzzy=NULL,derivvec=NULL,pooled_opt=NULL,verbose=FALSE,
 
   # Weights
 
-  W[1,] <- colSums(Nh[,1:cnum],na.rm=TRUE)/sum(Nh[,1:cnum],na.rm=TRUE)
-  W[is.na(W)] <- 0
+  sizes <- Nh[,seq_len(cnum),drop=FALSE]
+  totals <- colSums(sizes, na.rm=TRUE)
+  valid <- which(totals > 0)
+  if (!length(valid)) stop("rdrobust failed at every cutoff: ", as.character(rdr.tmp))
+  W[1,] <- totals/sum(totals)
+  if (!is.null(cluster)) {
+    keep <- !is.na(cluster) & C %in% clist[valid]
+    membership <- unique(data.frame(id=cluster[keep], cutoff=C[keep]))
+    if (anyDuplicated(membership$id))
+      warning("Clusters span cutoffs. Weighted standard errors assume independent cutoff estimates.")
+  }
 
-  # Weighted estimate
-
-  Baux <- B
-  Vaux <- V
-  Coefsaux <- Coefs
-  Vaux_cl <- V_cl
-  Baux[is.na(Baux)] <- 0
-  Vaux[is.na(Vaux)] <- 0
-  Coefsaux[is.na(Coefsaux)] <- 0
-  Vaux_cl[is.na(Vaux_cl)] <- 0
-
-  B[1,cnum+1] <- Baux[1,1:cnum]%*%t(W)
-  V[1,cnum+1] <- Vaux[1,1:cnum]%*%t(W^2)
-  Coefs[1,cnum+1] <- Coefsaux[1,1:cnum]%*%t(W)
-  V_cl[1,cnum+1] <- Vaux_cl[1,1:cnum]%*%t(W^2)
-
-  Nh[,cnum+1] <- rowSums(Nh[,1:cnum],na.rm=TRUE)
+  w <- W[1,valid]
+  B[1,cnum+1] <- sum(B[1,valid]*w)
+  V[1,cnum+1] <- sum(V[1,valid]*w^2)
+  Coefs[1,cnum+1] <- sum(Coefs[1,valid]*w)
+  V_cl[1,cnum+1] <- sum(V_cl[1,valid]*w^2)
+  Nh[,cnum+1] <- rowSums(sizes[,valid,drop=FALSE])
 
   CI[1,cnum+1] <- B[1,cnum+1]-sqrt(V[1,cnum+1])*qnorm(1-(1-level/100)/2)
   CI[2,cnum+1] <- B[1,cnum+1]+sqrt(V[1,cnum+1])*qnorm(1-(1-level/100)/2)
-  Pv[1,cnum+1] <- 2*(1-pnorm(abs(B[1,cnum+1]/sqrt(V[1,cnum+1]))))
+  Pv[1,cnum+1] <- 2*pnorm(-abs(B[1,cnum+1]/sqrt(V[1,cnum+1])))
 
   CI_cl[1,cnum+1] <- Coefs[1,cnum+1]-sqrt(V_cl[1,cnum+1])*qnorm(1-(1-level/100)/2)
   CI_cl[2,cnum+1] <- Coefs[1,cnum+1]+sqrt(V_cl[1,cnum+1])*qnorm(1-(1-level/100)/2)
-  Pv_cl[1,cnum+1] <- 2*(1-pnorm(abs(Coefs[1,cnum+1]/sqrt(V_cl[1,cnum+1]))))
+  Pv_cl[1,cnum+1] <- 2*pnorm(-abs(Coefs[1,cnum+1]/sqrt(V_cl[1,cnum+1])))
 
   #################################################################
   # Display results
@@ -462,6 +465,7 @@ rdmc <- function(Y,X,C,fuzzy=NULL,derivvec=NULL,pooled_opt=NULL,verbose=FALSE,
     cat(paste0(rep('=',80),collapse='')); cat('\n')
   }
 
+  if (pooled$level != level) cat("Pooled CI uses ", pooled$level, "%.\n", sep="")
   if (count_fail>0){
     warning("rdrobust() could not run in one or more cutoffs.")
   }
@@ -472,24 +476,22 @@ rdmc <- function(Y,X,C,fuzzy=NULL,derivvec=NULL,pooled_opt=NULL,verbose=FALSE,
 
   if (plot==TRUE){
 
-    ylim <- c(min(CI,na.rm=TRUE)*1.3,max(CI,na.rm=TRUE)*1.3)
-    xlim <- c(min(clist),max(clist))
-
+    intervals <- if (conventional) CI_cl else CI
+    ylim <- range(c(0, intervals, Coefs), finite=TRUE)
+    xlim <- range(clist)
+    if (cnum == 1L) xlim <- xlim + c(-.5,.5)
+    old.par <- par(c("mfrow","mar","cex","mex"))
     par(mfrow=c(1,2))
+    on.exit(par(old.par), add=TRUE)
 
     plot(NA,ylim=ylim,xlim=xlim,ylab='Treatment effect',xlab='Cutoff')
 
-    polygon(x=c(min(clist),min(clist),max(clist),max(clist)),y=c(CI[1,cnum+2],CI[2,cnum+2],CI[2,cnum+2],CI[1,cnum+2]),
-            border = NA,col='gray87')
-    polygon(x=c(min(clist),min(clist),max(clist),max(clist)),y=c(CI[1,cnum+1],CI[2,cnum+1],CI[2,cnum+1],CI[1,cnum+1]),
-            border = NA,col=rgb(139/255,0,0,0.2))
-    points(clist,Coefs[1:cnum],col='darkblue',pch=16)
-
-    if (conventional==FALSE){
-      arrows(clist,CI[1,1:cnum],clist,CI[2,1:cnum],length=0.05,angle=90,code=3)
-    } else{
-      arrows(clist,CI_cl[1,1:cnum],clist,CI_cl[2,1:cnum],length=0.05,angle=90,code=3)
+    for (j in c(cnum+2,cnum+1)) {
+      polygon(x=xlim[c(1,1,2,2)], y=intervals[c(1,2,2,1),j], border=NA,
+              col=if (j == cnum+2) 'gray87' else rgb(139/255,0,0,0.2))
     }
+    points(clist,Coefs[1:cnum],col='darkblue',pch=16)
+    arrows(clist,intervals[1,1:cnum],clist,intervals[2,1:cnum],length=0.05,angle=90,code=3)
 
     abline(h=Coefs[1,cnum+2],col='gray34')
     abline(h=Coefs[1,cnum+1],col='darkred')
@@ -498,7 +500,8 @@ rdmc <- function(Y,X,C,fuzzy=NULL,derivvec=NULL,pooled_opt=NULL,verbose=FALSE,
     legend('bottomright',legend=c('Estimates','Weighted estimate','Pooled estimate'),pch=c(16,NA,NA),lty=c(NA,1,1),
            col=c('darkblue','darkred','gray34'),bty='n',cex=0.75)
 
-    mtext(paste0('Bars are ', level, '% CIs for estimates. \nShaded area is the ', level, '% CI for weighted and pooled.'), cex = 0.8)
+    mtext(paste0("Cutoffs and weighted estimate: ", level, "% CI. Pooled estimate: ",
+                 pooled$level, "% CI."), cex=0.8)
 
     barplot(W,xlab='Cutoff',ylab='Weight',names.arg=clist,space=1.5)
 
@@ -509,6 +512,7 @@ rdmc <- function(Y,X,C,fuzzy=NULL,derivvec=NULL,pooled_opt=NULL,verbose=FALSE,
   #################################################################
 
   colnames(B) <- c(1:cnum,"weighted","pooled")
+  colnames(V_cl) <- colnames(B)
   colnames(V) <- c(1:cnum,"weighted","pooled")
   colnames(Coefs) <- c(1:cnum,"weighted","pooled")
   colnames(CI) <- c(1:cnum,"weighted","pooled")
@@ -520,6 +524,7 @@ rdmc <- function(Y,X,C,fuzzy=NULL,derivvec=NULL,pooled_opt=NULL,verbose=FALSE,
   colnames(Pv_cl) <- c(1:cnum,"weighted","pooled")
 
   rownames(Nh) <- c("left","right")
+  rownames(Bbw) <- c("left","right")
   rownames(H) <- c("left","right")
 
   output <- list(tau = rdr$Estimate[1],

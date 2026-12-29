@@ -5,4 +5,4 @@ from rdmulti.rdmc import rdmc
 from rdmulti.rdms import rdms
 from rdmulti.rdmcplot import rdmcplot
 
-__version__ = "2.0.1"
+__version__ = "2.1.0"

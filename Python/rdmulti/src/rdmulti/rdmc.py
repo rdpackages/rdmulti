@@ -8,27 +8,8 @@ import matplotlib.pyplot as plt
 import warnings
 from rdrobust import rdrobust
 
-def _resolve_data_arg(value, data):
-    if data is not None and isinstance(value, str):
-        return data[value]
-    return value
+from ._options import _column, _left_right, _matrix, _per_cutoff, _vector, _weights, _pooled_options
 
-def _resolve_data_matrix(value, data):
-    if data is not None:
-        if isinstance(value, str):
-            return data[[value]]
-        if isinstance(value, (list, tuple)) and all(isinstance(v, str) for v in value):
-            return data[list(value)]
-    return value
-
-def _left_right(value, cnum):
-    """Return one row for each cutoff, with the values for the left and the right side."""
-    if value is None:
-        return np.repeat(None, cnum)
-    value = np.asarray(value)
-    if value.ndim == 1 and len(value) == cnum:
-        value = value.reshape(-1, 1)
-    return np.broadcast_to(value, (cnum, 2)).copy()
 
 def rdmc(Y,X,C,fuzzy=None,derivvec=None,pooled_opt=None,verbose=False,
             pvec=None,qvec=None,hmat=None,bmat=None,rhovec=None,
@@ -51,7 +32,9 @@ def rdmc(Y,X,C,fuzzy=None,derivvec=None,pooled_opt=None,verbose=False,
     - C: cutoff variable.
     - fuzzy: specifies a fuzzy design.
     - derivvec: vector of cutoff-specific order of derivatives.
-    - pooled_opt: options to be passed to rdrobust() to calculate pooled estimand.
+    - pooled_opt: named literal options (e.g. 'h=20, level=99') or a dict for
+      rdrobust(). Pooled fits inherit level and cluster unless overridden.
+      Supply array options on the original sample, before subset.
     - verbose: displays the output from rdrobust for estimating the pooled estimand.
     - pvec: vector of cutoff-specific polynomial orders.
     - qvec: vector of cutoff-specific polynomial orders for bias estimation.
@@ -62,7 +45,7 @@ def rdmc(Y,X,C,fuzzy=None,derivvec=None,pooled_opt=None,verbose=False,
     - covs_list: list of covariates to be used in each cutoff.
     - covs_dropvec: vector indicating whether collinear covariates should be dropped at each cutoff.
     - kernelvec: vector of cutoff-specific kernels.
-    - weightsvec: vector of cutoff-specific weights.
+    - weightsvec: one weight column or one column per cutoff.
     - bwselectvec: vector of cutoff-specific bandwidth selection methods.
     - scaleparvec: vector of cutoff-specific scale parameters.
     - scaleregulvec: vector of cutoff-specific scale regularization parameters.
@@ -82,6 +65,8 @@ def rdmc(Y,X,C,fuzzy=None,derivvec=None,pooled_opt=None,verbose=False,
     - data: optional pandas DataFrame for resolving string variable names.
 
     Returns:
+    Attributes are returned directly. Use result.CI for the table and
+    result.tau for the scalar, without the former [0] tuple index.
     - tau: pooled estimate.
     - se_rb: robust bias-corrected standard error for pooled estimate.
     - pv_rb: robust bias-corrected p-value for pooled estimate.
@@ -94,11 +79,16 @@ def rdmc(Y,X,C,fuzzy=None,derivvec=None,pooled_opt=None,verbose=False,
     - B: vector of bias-corrected estimates.
     - V: vector of robust variances of the estimates.
     - Coefs: vector of conventional estimates.
-    - W: vector of weights for each cutoff-specific estimate.
+    - W: weights based on effective sample sizes. Weighted inference assumes
+      independent cutoff estimates. Clusters spanning cutoffs trigger a warning.
     - Nh: vector of sample sizes within bandwidth.
     - CI: robust bias-corrected confidence intervals.
     - H: matrix of bandwidths.
     - Pv: vector of robust p-values.
+    - V_cl: Conventional variances.
+    - CI_cl: Conventional confidence intervals.
+    - Pv_cl: Conventional p-values.
+    - Bbw: Bias bandwidths on each side.
     - rdrobust_results: results from rdrobust for pooled estimate.
     - cfail: Cutoffs where rdrobust() encountered problems.
 
@@ -118,75 +108,71 @@ def rdmc(Y,X,C,fuzzy=None,derivvec=None,pooled_opt=None,verbose=False,
     # Setup and error checking
     #################################################################
 
-    Y = np.asarray(_resolve_data_arg(Y, data))
-    X = np.asarray(_resolve_data_arg(X, data))
-    C = np.asarray(_resolve_data_arg(C, data))
-    fuzzy = _resolve_data_arg(fuzzy, data)
-    cluster = _resolve_data_arg(cluster, data)
-    covs_mat = _resolve_data_matrix(covs_mat, data)
-    weightsvec = _resolve_data_matrix(weightsvec, data)
+    if not np.isscalar(level) or not 0 < level < 100:
+        raise ValueError("level must be between 0 and 100")
+    Y = _vector(Y, data)
     n_orig = len(Y)
+    X = _vector(X, data, n_orig)
+    C = _vector(C, data, n_orig)
+    fuzzy = _vector(fuzzy, data, n_orig)
+    cluster = _vector(cluster, data, n_orig)
+    covs_mat = _matrix(covs_mat, data, n_orig)
+    weightsvec = _matrix(weightsvec, data, n_orig)
 
     if subset is not None:
-        subset = np.asarray(_resolve_data_arg(subset, data))
+        subset = np.asarray(_column(subset, data))
         Y = Y[subset]
         X = X[subset]
-        C = C[subset]
+        if C is not None:
+            C = C[subset]
         if fuzzy is not None:
-            fuzzy = np.asarray(fuzzy)[subset]
+            fuzzy = fuzzy[subset]
         if cluster is not None:
-            cluster = np.asarray(cluster)[subset]
+            cluster = cluster[subset]
         if covs_mat is not None:
-            covs_mat = np.asarray(covs_mat)[subset, :]
-        if weightsvec is not None and not isinstance(weightsvec, str):
-            weights_arr = np.asarray(weightsvec)
-            if weights_arr.shape[0] == n_orig:
-                weightsvec = weights_arr[subset]
+            covs_mat = covs_mat[subset]
+        if weightsvec is not None:
+            weightsvec = weightsvec[subset]
 
-    try: C = np.array(C, dtype = 'float64')
-    except: raise Exception('C has to be numeric')
+    C = C.astype(float)
+    if not np.isfinite(C).any():
+        raise ValueError("No nonmissing cutoffs")
     if (np.nanmax(C)>=np.nanmax(X)) or (np.nanmin(C)<=np.nanmin(X)):
-        raise Exception('Cutoff variable outside range of running variable')
+        raise ValueError('Cutoff variable outside range of running variable')
 
     clist = np.unique(C[~np.isnan(C)])
     cnum = len(clist)
 
     Xc = X - C
 
-    if derivvec is None: derivvec = np.repeat(None,cnum)
-    if pvec is None: pvec = np.repeat(None,cnum)
-    if qvec is None: qvec = np.repeat(None,cnum) 
-    if rhovec is None: rhovec = np.repeat(None,cnum)
-    if bwcheckvec is None: bwcheckvec = np.repeat(None,cnum)
+    derivvec = _per_cutoff(derivvec, cnum, None)
+    pvec = _per_cutoff(pvec, cnum, None)
+    qvec = _per_cutoff(qvec, cnum, None)
+    rhovec = _per_cutoff(rhovec, cnum, None)
+    bwcheckvec = _per_cutoff(bwcheckvec, cnum, None)
 
 
     hmat = _left_right(hmat, cnum)
     
     bmat = _left_right(bmat, cnum)
 
-    if weightsvec is not None:
-        weightsvec = np.asarray(weightsvec).reshape(len(Y),-1)
+    weightsvec = _weights(weightsvec, cnum)
 
-    if covs_dropvec is None: covs_dropvec = np.repeat(True,cnum)
-    if kernelvec is None: kernelvec = np.repeat('tri',cnum)
-    if bwselectvec is None: bwselectvec = np.repeat('mserd',cnum)
-    if vcevec is None: vcevec = np.repeat('nn',cnum)
-    if nnmatchvec is None: nnmatchvec = np.repeat(3,cnum)
-    if scaleparvec is None: scaleparvec = np.repeat(1,cnum)
-    if scaleregulvec is None: scaleregulvec = np.repeat(1,cnum)
-    if masspointsvec is None: masspointsvec = np.repeat('adjust',cnum)
-    if bwrestrictvec is None: bwrestrictvec = np.repeat(True,cnum)
-    if stdvarsvec is None: stdvarsvec = np.repeat(False,cnum)
-    if sharpbwvec is None: sharpbwvec = np.repeat(False,cnum)
-    if allvec is None: allvec = np.repeat(None,cnum)
+    covs_dropvec = _per_cutoff(covs_dropvec, cnum, True)
+    kernelvec = _per_cutoff(kernelvec, cnum, 'tri')
+    bwselectvec = _per_cutoff(bwselectvec, cnum, 'mserd')
+    vcevec = _per_cutoff(vcevec, cnum, 'nn')
+    nnmatchvec = _per_cutoff(nnmatchvec, cnum, 3)
+    scaleparvec = _per_cutoff(scaleparvec, cnum, 1)
+    scaleregulvec = _per_cutoff(scaleregulvec, cnum, 1)
+    masspointsvec = _per_cutoff(masspointsvec, cnum, 'adjust')
+    bwrestrictvec = _per_cutoff(bwrestrictvec, cnum, True)
+    stdvarsvec = _per_cutoff(stdvarsvec, cnum, False)
+    sharpbwvec = _per_cutoff(sharpbwvec, cnum, False)
+    allvec = _per_cutoff(allvec, cnum, None)
     if covs_mat is not None:
-        covs_mat = np.array(covs_mat).reshape(len(covs_mat),-1)
         if (covs_list is not None) and (len(covs_list)!=cnum):
-            raise Exception('Elements in covs_list should equal number of cutoffs')
-    if fuzzy is not None:
-        fuzzy = np.asarray(fuzzy)
-    if cluster is not None:
-        cluster = np.asarray(cluster)
+            raise ValueError('Elements in covs_list should equal number of cutoffs')
   
     B = np.full((1,cnum+2),np.nan) 
     V = np.full((1,cnum+2),np.nan) 
@@ -206,8 +192,7 @@ def rdmc(Y,X,C,fuzzy=None,derivvec=None,pooled_opt=None,verbose=False,
     # Calculate pooled estimate
     #################################################################
 
-    pooled_opt = {} if pooled_opt is None else eval(f'dict({pooled_opt})')
-    pooled_opt.setdefault('level', level)
+    pooled_opt = _pooled_options(pooled_opt, level, cluster, data, subset, n_orig)
     rdr = rdrobust(Y,Xc,fuzzy=fuzzy, **pooled_opt)
 
     hl, hr = rdr.bws.iloc[0].values
@@ -228,11 +213,11 @@ def rdmc(Y,X,C,fuzzy=None,derivvec=None,pooled_opt=None,verbose=False,
     # Calculate cutoff-specific estimates and weights
     #################################################################
 
+    last_error = None
     count  = count_fail = 0
-    epsilon = np.finfo(np.float64).eps
     for c in clist:
 
-        cutoff_mask = np.abs(C-c)<=epsilon
+        cutoff_mask = C == c
         yc = Y[cutoff_mask]
         xc = Xc[cutoff_mask]
 
@@ -285,7 +270,8 @@ def rdmc(Y,X,C,fuzzy=None,derivvec=None,pooled_opt=None,verbose=False,
                                 sharpbw=sharpbwvec[count],
                                 all=allvec[count],
                                 level=level)
-        except:
+        except Exception as exc:
+            last_error = exc
             Cfail = np.append(Cfail,c) 
             count_fail +=1
         else:
@@ -306,31 +292,28 @@ def rdmc(Y,X,C,fuzzy=None,derivvec=None,pooled_opt=None,verbose=False,
 
     # Weights
 
-    W[0,:] = np.nansum(Nh[:,:cnum], axis = 0)/np.nansum(Nh[:,:cnum])
-    W[np.isnan(W)] = 0
+    totals = np.nansum(Nh[:, :cnum], axis=0)
+    valid = totals > 0
+    if not valid.any():
+        raise ValueError("rdrobust failed at every cutoff") from last_error
+    W[0] = totals / totals.sum()
+    if cluster is not None:
+        membership = pd.DataFrame({"cluster": cluster, "cutoff": C}).dropna()
+        membership = membership[membership.cutoff.isin(clist[valid])]
+        if membership.groupby("cluster").cutoff.nunique().gt(1).any():
+            warnings.warn("Clusters span cutoffs. Weighted standard errors assume "
+                          "independent cutoff estimates.", stacklevel=2)
 
-    # Weighted estimate
-
-    Baux = B.copy()
-    Vaux = V.copy()
-    Coefsaux = Coefs.copy()
-    Vaux_cl = V_cl.copy()
-    Baux[np.isnan(Baux)] = 0
-    Vaux[np.isnan(Vaux)] = 0
-    Coefsaux[np.isnan(Coefsaux)] = 0
-    Vaux_cl[np.isnan(Vaux_cl)] = 0
-
-    B[0,cnum] = np.dot(Baux[0,:cnum], W[0,:])
-    V[0,cnum] = np.dot(Vaux[0,:cnum], W[0,:]**2)
-    Coefs[0,cnum] = np.dot(Coefsaux[0,:cnum], W[0,:])
-    V_cl[0,cnum] = np.dot(Vaux_cl[0,:cnum], W[0,:]**2)
-
-    Nh[:,cnum] = np.nansum(Nh[:,:cnum],axis=1)
-
+    # Omit failed fits only. Missing standard errors must not become zero.
+    for estimates in (B, Coefs):
+        estimates[0, cnum] = estimates[0, :cnum][valid] @ W[0, valid]
+    for variances in (V, V_cl):
+        variances[0, cnum] = variances[0, :cnum][valid] @ (W[0, valid]**2)
+    Nh[:, cnum] = Nh[:, :cnum][:, valid].sum(axis=1)
     CI[:,cnum] = B[0,cnum] + np.sqrt(V[0,cnum])*norm.ppf(1-(1-level/100)/2)*np.array([-1,1])
-    Pv[0,cnum] = 2*(1-norm.cdf(np.abs(B[0,cnum]/np.sqrt(V[0,cnum]))))
+    Pv[0,cnum] = 2*norm.sf(np.abs(B[0,cnum]/np.sqrt(V[0,cnum])))
     CI_cl[:,cnum] = Coefs[0,cnum] + np.sqrt(V_cl[0,cnum])*norm.ppf(1-(1-level/100)/2)*np.array([-1,1]) 
-    Pv_cl[0,cnum] = 2*(1-norm.cdf(np.abs(Coefs[0,cnum]/np.sqrt(V_cl[0,cnum]))))
+    Pv_cl[0,cnum] = 2*norm.sf(np.abs(Coefs[0,cnum]/np.sqrt(V_cl[0,cnum])))
 
 
     #################################################################
@@ -433,6 +416,8 @@ def rdmc(Y,X,C,fuzzy=None,derivvec=None,pooled_opt=None,verbose=False,
                 '  .'.ljust(5))
         print('='*90)
 
+    if pooled_opt["level"] != level:
+        print(f"Pooled CI uses {pooled_opt['level']}%.")
     if count_fail>0:
         warnings.warn("rdrobust() could not run in one or more cutoffs.")
 
@@ -440,32 +425,20 @@ def rdmc(Y,X,C,fuzzy=None,derivvec=None,pooled_opt=None,verbose=False,
     # Plots
     #################################################################
 
-    if plot==True:
-
-        ylim = 1.3*np.array([np.nanmin(CI), np.nanmax(CI)])
-        xlim= np.array([np.nanmin(clist), np.nanmax(clist)])
-
+    if plot:
+        intervals = CI_cl if conventional else CI
+        plt.figure()
         plt.subplot(1, 2, 1)
-
         for k in range(cnum):
-            if k==0:
-                plt.plot(clist[k], Coefs[0,k],'o', c='blue',label ='Estimate')
-                if conventional==False:
-                    plt.plot(np.repeat(clist[k],2), CI[:,k], c = 'blue', label = str(level)+'% CI')
-                else:
-                    plt.plot(np.repeat(clist[k],2), CI_cl[:,k], c = 'blue', label = str(level)+'% CI')
-            else:
-                plt.plot(clist[k], Coefs[0,k],'o', c='blue')
-                if conventional==False:
-                    plt.plot(np.repeat(clist[k],2), CI[:,k], c = 'blue')
-                else:
-                    plt.plot(np.repeat(clist[k],2), CI_cl[:,k], c = 'blue')
-
-        plt.axhline(y = Coefs[0,cnum+1], color = 'gray', label ='Pooled estimate')
+            plt.plot(clist[k], Coefs[0,k], 'o', c='blue', label='Estimate' if k == 0 else None)
+            plt.plot([clist[k]]*2, intervals[:, k], c='blue',
+                     label=f"{level}% CI" if k == 0 else None)
+        xlim = plt.xlim()
+        plt.axhline(y=Coefs[0,cnum+1], color='gray', label=f"Pooled estimate ({pooled_opt['level']}% CI)")
         plt.axhline(y = Coefs[0,cnum], color = 'red', label ='Weighted estimate')
         plt.axhline(y = 0, color = 'black',linestyle = 'dotted')
-        plt.fill_between(xlim, CI[0,cnum], CI[1,cnum], color='red', alpha=.1)
-        plt.fill_between(xlim, CI[0,cnum+1], CI[1,cnum+1], color='gray', alpha=.2)
+        plt.fill_between(xlim, intervals[0,cnum], intervals[1,cnum], color='red', alpha=.1)
+        plt.fill_between(xlim, intervals[0,cnum+1], intervals[1,cnum+1], color='gray', alpha=.2)
         plt.xlabel("Cutoff")
         plt.ylabel("Treatment Effect")
         plt.legend()
@@ -486,36 +459,36 @@ def rdmc(Y,X,C,fuzzy=None,derivvec=None,pooled_opt=None,verbose=False,
         def __init__(self, tau, se_rb, pv_rb, ci_rb_l, ci_rb_r, hl, hr, Nhl, Nhr, B, V, Coefs,
                      V_cl, W, Nh, CI, CI_cl, H, Bbw, Pv, Pv_cl, rdrobust_results, cfail):
 
-            self.tau = tau,
-            self.se_rb = se_rb,
-            self.pv_rb = pv_rb,
-            self.ci_rb_l = ci_rb_l,
-            self.ci_rb_r = ci_rb_r,
-            self.hl = hl,
-            self.hr = hr,
-            self.Nhl = Nhl,
-            self.Nhr = Nhr,
-            self.B = B,
-            self.V = V,
-            self.Coefs = Coefs,
-            self.V_cl = V_cl,
-            self.W = W,
-            self.Nh = Nh,
-            self.CI = CI,
-            self.CI_cl = CI_cl,
-            self.H = H,
-            self.Bbw = Bbw,
-            self.Pv = Pv,
-            self.Pv_cl = Pv_cl,
-            self.rdrobust_results = rdrobust_results,
+            self.tau = tau
+            self.se_rb = se_rb
+            self.pv_rb = pv_rb
+            self.ci_rb_l = ci_rb_l
+            self.ci_rb_r = ci_rb_r
+            self.hl = hl
+            self.hr = hr
+            self.Nhl = Nhl
+            self.Nhr = Nhr
+            self.B = B
+            self.V = V
+            self.Coefs = Coefs
+            self.V_cl = V_cl
+            self.W = W
+            self.Nh = Nh
+            self.CI = CI
+            self.CI_cl = CI_cl
+            self.H = H
+            self.Bbw = Bbw
+            self.Pv = Pv
+            self.Pv_cl = Pv_cl
+            self.rdrobust_results = rdrobust_results
             self.cfail = cfail
 
     colnames = list((np.arange(cnum)+1).astype('str')) + ["weighted","pooled"]
     rownames = pd.Index(["left","right"])
 
-    output = rdmc_output(tau = rdr.Estimate['tau.us'],
-                        se_rb = rdr.se.iloc[2],
-                        pv_rb = rdr.pv.iloc[2],
+    output = rdmc_output(tau = rdr.Estimate.iloc[0,0],
+                        se_rb = rdr.se.iloc[2,0],
+                        pv_rb = rdr.pv.iloc[2,0],
                         ci_rb_l = rdr.ci.iloc[2,0],
                         ci_rb_r = rdr.ci.iloc[2,1],
                         hl = rdr.bws.iloc[0,0],

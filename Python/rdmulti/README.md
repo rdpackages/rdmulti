@@ -37,11 +37,27 @@ from rdmulti import rdmc, rdmcplot
 df = pd.read_csv("simdata_multic.csv")
 
 # Multi-cutoff estimation
-fit = rdmc(df["y"], df["x"], df["c"])
+fit = rdmc(df["y"], df["x"], df["c"], level=90)
+print(fit.tau, fit.se_rb)
+print(fit.CI["pooled"])
 
 # Multi-cutoff plot data and figure
 plot = rdmcplot(df["y"], df["x"], df["c"])
 ```
+
+### Updating code from version 2.0.1
+
+`rdmc` returns tables, arrays and scalars directly. Replace `fit.CI[0]` with
+`fit.CI` and `fit.tau[0]` with `fit.tau`. The `rdms` result remains a dictionary.
+
+Pooled fits inherit `level` and `cluster`. Pass `pooled_opt={"level": 99}` to
+change only the pooled confidence level or `pooled_opt={"cluster": None}` to
+request an unclustered pooled fit. Named literal strings such as `"h=20,p=2"`
+still work. Use a dictionary for arrays and computed options.
+
+Weighted standard errors assume independent cutoff estimates. When the same
+cluster contributes to multiple cutoffs, the reported variance omits the
+covariance between those estimates.
 
 - Replication: [rdmulti illustration](https://github.com/rdpackages/rdmulti/blob/main/Python/rdmulti_illustration.py), [multi-cutoff data](https://github.com/rdpackages/rdmulti/blob/main/Python/simdata_multic.csv), [cumulative-cutoff data](https://github.com/rdpackages/rdmulti/blob/main/Python/simdata_cumul.csv), [multi-score data](https://github.com/rdpackages/rdmulti/blob/main/Python/simdata_multis.csv).
 

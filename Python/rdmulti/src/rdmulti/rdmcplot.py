@@ -6,20 +6,8 @@ import pandas as pd
 import matplotlib.pyplot as plt
 from matplotlib.figure import Figure
 from rdrobust import rdplot
-from rdmulti.rdmc import _left_right
+from ._options import _column, _left_right, _matrix, _per_cutoff, _vector, _weights
 
-def _resolve_data_arg(value, data):
-    if data is not None and isinstance(value, str):
-        return data[value]
-    return value
-
-def _resolve_data_matrix(value, data):
-    if data is not None:
-        if isinstance(value, str):
-            return data[[value]]
-        if isinstance(value, (list, tuple)) and all(isinstance(v, str) for v in value):
-            return data[list(value)]
-    return value
 
 def rdmcplot(Y, X, C, nbinsmat=None, binselectvec=None, scalevec=None,
              supportmat=None, pvec=None, hmat=None, kernelvec=None,
@@ -56,14 +44,14 @@ def rdmcplot(Y, X, C, nbinsmat=None, binselectvec=None, scalevec=None,
         pvec: Vector of cutoff-specific polynomial orders. See rdplot() for details.
         hmat: Matrix of cutoff-specific bandwidths. See rdplot() for details.
         kernelvec: Vector of cutoff-specific kernels. See rdplot() for details.
-        weightsvec: Vector of cutoff-specific weights. See rdplot() for details.
-        covs_mat: Matrix of covariates. See rdplot() for details.
+        weightsvec: One weight column or one column per cutoff. See rdplot() for details.
+        covs_mat: Matrix of covariates.
         covs_list: List of covariates to be used in each cutoff.
         covs_evalvec: Vector indicating the evaluation point for additional covariates. See rdrobust() for details.
         covs_dropvec: Vector indicating whether collinear covariates should be dropped at each cutoff. See rdrobust() for details.
         masspointsvec: Vector indicating how to handle repeated values at each cutoff. See rdplot() for details.
         ci: Adds confidence intervals of the specified level to the plot. See rdrobust() for details.
-        shade: Passes shaded confidence interval option to rdplot().
+        shade: Draw shaded intervals on each side when ci is supplied.
         col_bins: Vector of colors for bins.
         pch_bins: Vector of characters (pch) type for bins.
         col_poly: Vector of colors for polynomial curves.
@@ -103,38 +91,34 @@ def rdmcplot(Y, X, C, nbinsmat=None, binselectvec=None, scalevec=None,
     # Setup and error checking
     #################################################################
 
-    Y = np.asarray(_resolve_data_arg(Y, data))
-    X = np.asarray(_resolve_data_arg(X, data))
-    C = np.asarray(_resolve_data_arg(C, data))
-    covs_mat = _resolve_data_matrix(covs_mat, data)
-    weightsvec = _resolve_data_matrix(weightsvec, data)
+    Y = _vector(Y, data)
     n_orig = len(Y)
+    X = _vector(X, data, n_orig)
+    C = _vector(C, data, n_orig)
+    covs_mat = _matrix(covs_mat, data, n_orig)
+    weightsvec = _matrix(weightsvec, data, n_orig)
 
     if subset is not None:
-        subset = np.asarray(_resolve_data_arg(subset, data))
+        subset = np.asarray(_column(subset, data))
         Y = Y[subset]
         X = X[subset]
-        C = C[subset]
+        if C is not None:
+            C = C[subset]
         if covs_mat is not None:
-            covs_mat = np.asarray(covs_mat)[subset, :]
-        if weightsvec is not None and not isinstance(weightsvec, str):
-            weights_arr = np.asarray(weightsvec)
-            if weights_arr.shape[0] == n_orig:
-                weightsvec = weights_arr[subset]
+            covs_mat = covs_mat[subset]
+        if weightsvec is not None:
+            weightsvec = weightsvec[subset]
 
-    try: C = np.array(C, dtype = 'float64')
-    except: raise Exception('C has to be numeric')
-
+    C = C.astype(float)
+    if not np.isfinite(C).any():
+        raise ValueError("No nonmissing cutoffs")
     if np.nanmax(C) >= np.nanmax(X) or np.nanmin(C) <= np.nanmin(X):
         raise ValueError("Cutoff variable outside range of running variable")
 
     clist = np.unique(C[~np.isnan(C)])
     cnum = len(clist)
 
-    D = np.asarray(X >= C, dtype=float)
-
-    if pvec is None:
-        pvec = np.repeat(4, cnum)
+    pvec = _per_cutoff(pvec, cnum, 4)
 
     if hmat is not None:
         hmat = _left_right(hmat, cnum)
@@ -146,33 +130,21 @@ def rdmcplot(Y, X, C, nbinsmat=None, binselectvec=None, scalevec=None,
     nbinsmat = _left_right(nbinsmat, cnum)
     supportmat = _left_right(supportmat, cnum)
 
-    if binselectvec is None:
-        binselectvec = np.repeat('esmv', cnum)
+    binselectvec = _per_cutoff(binselectvec, cnum, 'esmv')
 
-    if scalevec is None:
-        scalevec = np.repeat(1, cnum)
+    scalevec = _per_cutoff(scalevec, cnum, 1)
 
-    if kernelvec is None:
-        kernelvec = np.repeat('uni', cnum)
+    kernelvec = _per_cutoff(kernelvec, cnum, 'uni')
 
-    if covs_evalvec is None:
-        covs_evalvec = np.repeat('mean', cnum)
+    covs_evalvec = _per_cutoff(covs_evalvec, cnum, 'mean')
 
-    if covs_dropvec is None:
-        covs_dropvec = np.repeat(True, cnum)
+    covs_dropvec = _per_cutoff(covs_dropvec, cnum, True)
     
-    if masspointsvec is None:
-        masspointsvec = np.repeat('adjust', cnum)
+    masspointsvec = _per_cutoff(masspointsvec, cnum, 'adjust')
 
-    if weightsvec is None:
-        weightsvec = np.repeat(None,cnum)
-    else:
-        weightsvec = np.asarray(weightsvec)
-        if weightsvec.ndim == 1:
-            weightsvec = np.tile(weightsvec.reshape(-1, 1), (1, cnum))
+    weightsvec = _weights(weightsvec, cnum)
 
     if covs_mat is not None:
-        covs_mat = np.asarray(covs_mat)
         if covs_list is not None:
             if len(covs_list) != cnum:
                 raise ValueError("Elements in covs_list should equal number of cutoffs")
@@ -198,12 +170,6 @@ def rdmcplot(Y, X, C, nbinsmat=None, binselectvec=None, scalevec=None,
         cutoff_mask = (C == c) & (X <= c + haux[count, 1]) & (X >= c - haux[count, 0])
         yc = Y[cutoff_mask]
         xc = X[cutoff_mask]
-        dc = D[cutoff_mask]
-        yc0 = yc[dc == 0]
-        yc1 = yc[dc == 1]
-        xc0 = xc[dc == 0]
-        xc1 = xc[dc == 1]
-
         if covs_mat is not None:
             covs_mat_c = covs_mat[cutoff_mask, :]
             if covs_list is not None:
@@ -213,10 +179,7 @@ def rdmcplot(Y, X, C, nbinsmat=None, binselectvec=None, scalevec=None,
         else:
             covs_aux = None
 
-        if weightsvec is not None and len(weightsvec) == len(Y):
-            weightsc = weightsvec[cutoff_mask, count]
-        else:
-            weightsc = weightsvec[count]
+        weightsc = None if weightsvec is None else weightsvec[cutoff_mask, count]
 
         try:
             aux = rdplot(yc, xc, c=c,
@@ -235,7 +198,8 @@ def rdmcplot(Y, X, C, nbinsmat=None, binselectvec=None, scalevec=None,
                         ci=ci,
                         shade=shade,
                         hide=True)
-        except:
+        except Exception as exc:
+            last_error = exc
             Cfail = np.append(Cfail, c)
             count_fail += 1
         
@@ -243,8 +207,8 @@ def rdmcplot(Y, X, C, nbinsmat=None, binselectvec=None, scalevec=None,
             xmean = aux.vars_bins.iloc[:,1].values
             ymean = aux.vars_bins.iloc[:,2].values
             
-            xmean = xmean[~np.isnan(xmean)]
-            ymean = ymean[~np.isnan(ymean)]
+            complete = np.isfinite(xmean) & np.isfinite(ymean)
+            xmean, ymean = xmean[complete], ymean[complete]
             
             x0 = aux.vars_poly.iloc[:,0].values
             smaller = x0 < c
@@ -262,19 +226,27 @@ def rdmcplot(Y, X, C, nbinsmat=None, binselectvec=None, scalevec=None,
             
             XMEAN[:len(xmean), count] = xmean
             YMEAN[:len(ymean), count] = ymean
+            # rdplot uses a fixed evaluation grid, even for small samples.
+            if max(len(x0), len(x1)) > X0.shape[0]:
+                pad = ((0, max(len(x0), len(x1)) - X0.shape[0]), (0, 0))
+                X0, X1, YHAT0, YHAT1 = (
+                    np.pad(a, pad, constant_values=np.nan) for a in (X0, X1, YHAT0, YHAT1))
             X0[:len(x0), count] = x0
             X1[:len(x1), count] = x1
             YHAT0[:len(yhat0), count] = yhat0
             YHAT1[:len(yhat1), count] = yhat1
 
             if ci is not None:
-                ci_l = aux.vars_bins.iloc[:, 7].to_numpy()
-                ci_r = aux.vars_bins.iloc[:, 8].to_numpy()
+                ci_l = aux.vars_bins.iloc[:, 7].to_numpy()[complete]
+                ci_r = aux.vars_bins.iloc[:, 8].to_numpy()[complete]
                 CI_l[:len(ci_l), count] = ci_l
                 CI_r[:len(ci_r), count] = ci_r
         finally:
             count += 1
 
+
+    if count_fail == cnum:
+        raise ValueError("rdplot failed at every cutoff") from last_error
 
     Xmean = pd.DataFrame(XMEAN)
     Ymean = pd.DataFrame(YMEAN)
@@ -285,23 +257,15 @@ def rdmcplot(Y, X, C, nbinsmat=None, binselectvec=None, scalevec=None,
     CI_l = pd.DataFrame(CI_l)
     CI_r = pd.DataFrame(CI_r)
 
-    Xmean = Xmean.iloc[:, :np.sum(~np.isnan(Xmean.sum()))]
     Xmean.columns = [f"Xmean{i + 1}" for i in range(Xmean.shape[1])]
-    Ymean = Ymean.iloc[:, :np.sum(~np.isnan(Ymean.sum()))]
     Ymean.columns = [f"Ymean{i + 1}" for i in range(Ymean.shape[1])]
-    X0 = X0.iloc[:, :np.sum(~np.isnan(X0.sum()))]
     X0.columns = [f"X0_{i + 1}" for i in range(X0.shape[1])]
-    X1 = X1.iloc[:, :np.sum(~np.isnan(X1.sum()))]
     X1.columns = [f"X1_{i + 1}" for i in range(X1.shape[1])]
-    Yhat0 = Yhat0.iloc[:, :np.sum(~np.isnan(Yhat0.sum()))]
     Yhat0.columns = [f"Yhat0_{i + 1}" for i in range(Yhat0.shape[1])]
-    Yhat1 = Yhat1.iloc[:, :np.sum(~np.isnan(Yhat1.sum()))]
     Yhat1.columns = [f"Yhat1_{i + 1}" for i in range(Yhat1.shape[1])]
 
     if ci is not None:
-        CI_l = CI_l.iloc[:, :np.sum(~np.isnan(CI_l.sum()))]
         CI_l.columns = [f"CI_l_{i + 1}" for i in range(CI_l.shape[1])]
-        CI_r = CI_r.iloc[:, :np.sum(~np.isnan(CI_r.sum()))]
         CI_r.columns = [f"CI_r_{i + 1}" for i in range(CI_r.shape[1])]
 
     #################################################################
@@ -349,6 +313,12 @@ def rdmcplot(Y, X, C, nbinsmat=None, binselectvec=None, scalevec=None,
     if ci is not None:
         for c in range(cnum):
             color = col_bins[c % len(col_bins)]
+            if shade:
+                x = Xmean.iloc[:, c].to_numpy()
+                for side in (x < clist[c], x >= clist[c]):
+                    rdmc_plot.fill_between(x[side], CI_l.iloc[side, c], CI_r.iloc[side, c],
+                                           color=color, alpha=.2)
+                continue
             yerr = [
                 Ymean.iloc[:, c].values - CI_l.iloc[:, c].values,
                 CI_r.iloc[:, c].values - Ymean.iloc[:, c].values

@@ -55,7 +55,7 @@ for details.}
 for details.}
 
 \item{supportmat}{matrix of cutoff-specific support conditions. See
-\code{rdplot()} for details..}
+\code{rdplot()} for details.}
 
 \item{pvec}{vector of cutoff-specific polynomial orders. See \code{rdplot()}
 for details.}
@@ -66,13 +66,13 @@ details.}
 \item{kernelvec}{vector of cutoff-specific kernels. See \code{rdplot()} for
 details.}
 
-\item{weightsvec}{vector of length equal to the number of cutoffs indicating
-the names of the variables to be used as weights in each cutoff. See \code{rdplot()} for details.}
+\item{weightsvec}{variable names or numeric weights, with one column shared by all cutoffs
+or one per cutoff. Supply weights before applying \code{subset}.}
 
 \item{covs_mat}{matrix of covariates. See \code{rdplot()} for
 details.}
 
-\item{covs_list}{list of of covariates to be used in each cutoff.}
+\item{covs_list}{list of covariates to be used in each cutoff.}
 
 \item{covs_evalvec}{vector indicating the evaluation point for additional
 covariates. See \code{rdrobust()} for details.}
@@ -89,7 +89,7 @@ cutoff. See \code{rdplot()} for details.}
 \item{ci}{adds confidence intervals of the specified level to the plot. See
 \code{rdrobust()} for details.}
 
-\item{shade}{passes the shaded confidence interval option to \code{rdplot()}.}
+\item{shade}{draw shaded intervals separately on each side when \code{ci} is supplied.}
 
 \item{col_bins}{vector of colors for bins.}
 

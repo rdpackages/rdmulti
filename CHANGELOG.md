@@ -3,6 +3,40 @@
 All notable changes to RDMULTI will be recorded here. This changelog starts
 with the May 2026 modernization baseline.
 
+## [2.1.0] - 2026-12-29
+
+### Changed
+
+- Python `rdmc` now returns tables, arrays, scalars and the fitted RDROBUST
+  object directly. Remove the outer `[0]` index from accesses such as
+  `fit.CI[0]` and `fit.tau[0]`. The `rdms` dictionary is unchanged.
+- In R and Python, a pooled fit inherits `cluster` unless explicitly overridden.
+  Use `pooled_opt = list(cluster = NULL)` in R or
+  `pooled_opt={"cluster": None}` in Python to opt out. Named literal strings
+  remain supported. Use a list or dictionary for computed options.
+- `rdmc` warns when clusters span cutoffs. The weighted variance still
+  assumes independent cutoff estimates. In Stata the pooled VCE remains
+  specified in `pooled_opt()`.
+
+### Fixed
+
+- Pooled `rdmc` and `rdms` confidence intervals honor `level`, including
+  explicit pooled overrides (#21). Tables and plots distinguish the levels.
+- Cutoff groups remain distinct at close values. `rdms` preserves paired
+  coordinates in R and Python. Stata handles symmetric radii and two-score
+  ranges without subtracting the first cutoff coordinate from distances.
+- Weighted estimates use only successful fits, retain small tail probabilities
+  and report an error if every fit fails. R supports single-cutoff subsets.
+- R and Python keep weights and covariates aligned through subsetting, retain
+  the full polynomial grid in small samples, and implement `rdms(plot=TRUE)`.
+  Plots respect conventional intervals and shade each side separately.
+- Stata preserves existing variables and matrices during estimation and
+  plotting. Corrected shifted graph points, conventional summaries, weighted
+  and pooled interval scalars, pooled counts, weighted standard errors and
+  pooled bias bandwidths. Use `e(ci_pool_l)` and `e(ci_pool_r)` for the
+  pooled limits. The `e(ci_weight_l)` and `e(ci_weight_r)` scalars now
+  contain the weighted limits.
+
 ## [2.0.1] - 2026-12-26
 
 ### Fixed
