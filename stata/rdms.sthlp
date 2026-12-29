@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 2.0.0 2026-05-15}{...}
+{* *! version 2.1.0 2026-12-29}{...}
 {viewerjumpto "Syntax" "rdms##syntax"}{...}
 {viewerjumpto "Description" "rdms##description"}{...}
 {viewerjumpto "Options" "rdms##options"}{...}
@@ -96,7 +96,7 @@ for more details.{p_end}
 {p 4 8}{cmd:{opt c:var}(}{it:string}{cmd:)} specifies the numeric variable {it:cvar1} containing the RD cutoff for {it:indepvar} in a cumulative cutoffs setting,
 or the two scores {it:cvar1} and {it:cvar2} in a two-score setting.{p_end}
 
-{p 4 8}{cmd:range(}{it:range1 [range2]}{cmd:)} specifies the range of the running variable to be used for estimation around each cutoff.  Specifying only one variable implies using the same range at each side of the cutoff.{p_end}
+{p 4 8}{cmd:range(}{it:range1 [range2]}{cmd:)} specifies the range of the running variable to be used for estimation around each cutoff.  One variable specifies a symmetric radius. For a single score, two variables give lower and upper bounds on the original score. For two scores, they give left and right distances from the cutoff pair. The left distance may also be entered as a negative signed bound.{p_end}
 
 {p 4 8}{cmd:xnorm(}{it:string}{cmd:)} specifies the normalized running variable to estimate pooled effect.{p_end}
 
@@ -108,7 +108,7 @@ See {help rdrobust:rdrobust} for details.{p_end}
 
 {dlgtab:rdrobust Options}
 
-{p 4 8}{cmd:pooled_opt(}{it:string}{cmd:)} specifies the options to be passed to {cmd:rdrobust} to calculate pooled estimates.
+{p 4 8}{cmd:pooled_opt(}{it:string}{cmd:)} specifies the options to be passed to {cmd:rdrobust} to calculate pooled estimates. The pooled fit inherits {cmd:level()} unless {cmd:pooled_opt()} supplies its own level.
 See {help rdrobust:rdrobust} for details.{p_end}
 
 {dlgtab:Local Polynomial Regression}
@@ -218,12 +218,17 @@ See {help rdrobust:rdrobust} for details.{p_end}
 {synoptset 20 tabbed}{...}
 
 {p2col 5 20 24 2: Matrices}{p_end}
-{synopt:{cmd:e(b)}}bias-corrected coefficient vector{p_end}
-{synopt:{cmd:e(V)}}robust variance-covariance matrix of the estimators{p_end}
+{synopt:{cmd:e(b)}}bias-corrected coefficients, or conventional coefficients with {cmd:conventional}{p_end}
+{synopt:{cmd:e(V)}}diagonal matrix of marginal variances for {cmd:e(b)}. Cross-estimate covariances are not estimated{p_end}
 {synopt:{cmd:e(coefs)}}conventional coefficient vector{p_end}
 {synopt:{cmd:e(pv_rb)}}robust p-value vector{p_end}
 {synopt:{cmd:e(CI_rb)}}bias-corrected confidence intervals{p_end}
-{synopt:{cmd:e(H)}}vector of bandwidths at each side of each cutoff{p_end}
+{synopt:{cmd:e(H)}}estimation bandwidths on each side{p_end}
+{synopt:{cmd:e(B)}}bias bandwidths on each side{p_end}
+{synopt:{cmd:e(SE_rb)}}robust standard errors{p_end}
+{synopt:{cmd:e(SE_cl)}}conventional standard errors{p_end}
+{synopt:{cmd:e(CI_cl)}}conventional confidence intervals{p_end}
+{synopt:{cmd:e(pv_cl)}}conventional p-values{p_end}
 {synopt:{cmd:e(sampsis)}}vector of sample sizes at each side of each cutoff{p_end}
 
 

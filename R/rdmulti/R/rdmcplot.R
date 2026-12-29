@@ -1,6 +1,6 @@
 ###################################################################
 # rdmcplot: data-driven RD plots for multi-cutoff designs
-# !version 2.0.0 15-May-2026
+# !version 2.1.0 29-Dec-2026
 # Authors: Matias Cattaneo, Rocio Titiunik, Gonzalo Vazquez-Bare
 ###################################################################
 
@@ -32,18 +32,18 @@
 #' @param scalevec vector of cutoff-specific scale factors. See \code{rdplot()}
 #'   for details.
 #' @param supportmat matrix of cutoff-specific support conditions. See
-#'   \code{rdplot()} for details..
+#'   \code{rdplot()} for details.
 #' @param pvec vector of cutoff-specific polynomial orders. See \code{rdplot()}
 #'   for details.
 #' @param hmat matrix of cutoff-specific bandwidths. See \code{rdplot()} for
 #'   details.
 #' @param kernelvec vector of cutoff-specific kernels. See \code{rdplot()} for
 #'   details.
-#' @param weightsvec vector of length equal to the number of cutoffs indicating
-#'   the names of the variables to be used as weights in each cutoff. See \code{rdplot()} for details.
+#' @param weightsvec variable names or numeric weights, with one column shared by all cutoffs
+#'   or one per cutoff. Supply weights before applying \code{subset}.
 #' @param covs_mat matrix of covariates. See \code{rdplot()} for
 #'   details.
-#' @param covs_list list of of covariates to be used in each cutoff.
+#' @param covs_list list of covariates to be used in each cutoff.
 #' @param covs_evalvec vector indicating the evaluation point for additional
 #'   covariates. See \code{rdrobust()} for details.
 #' @param covs_dropvec vector indicating whether collinear covariates should be
@@ -54,7 +54,7 @@
 #'   cutoff. See \code{rdplot()} for details.
 #' @param ci adds confidence intervals of the specified level to the plot. See
 #'   \code{rdrobust()} for details.
-#' @param shade passes the shaded confidence interval option to \code{rdplot()}.
+#' @param shade draw shaded intervals separately on each side when \code{ci} is supplied.
 #' @param col_bins vector of colors for bins.
 #' @param pch_bins vector of characters (pch) type for bins.
 #' @param col_poly vector of colors for polynomial curves.
@@ -116,6 +116,9 @@ rdmcplot <- function(Y,X,C,nbinsmat=NULL,binselectvec=NULL,scalevec=NULL,
   }
 
   n.orig <- length(Y)
+  inputs <- list(X, C, covs_mat)
+  if (any(vapply(inputs, function(x) !is.null(x) && NROW(x) != n.orig, logical(1))))
+    stop("Observation vectors must have one value per observation")
   if (!is.null(subset)){
     Y <- Y[subset]
     X <- X[subset]
@@ -124,41 +127,26 @@ rdmcplot <- function(Y,X,C,nbinsmat=NULL,binselectvec=NULL,scalevec=NULL,
   }
 
   if (!is.numeric(C)){stop('C has to be numeric')}
+  if (!any(is.finite(C))) stop("No nonmissing cutoffs")
   if (max(C,na.rm=TRUE)>=max(X,na.rm=TRUE) | min(C,na.rm=TRUE)<=min(X,na.rm=TRUE)){stop('cutoff variable outside range of running variable')}
 
   clist <- sort(unique(C))
   cnum <- length(clist)
+  weightsvec <- .rd_weights(weightsvec, data, parent.frame(), subset, n.orig, cnum)
 
-  D <- as.numeric(X>=C)
-
-  if (is.null(pvec)){pvec = rep(4,cnum)}
-  if (!is.null(hmat)){
-    if (is.null(dim(hmat))){
-      hmat <- matrix(hmat,nrow=cnum,ncol=2)
-    }
-    haux <- hmat
-  }  else{
-    haux <- matrix(Inf,ncol=2,nrow=cnum)
-  }
-  if (!is.null(nbinsmat)){
-    if (is.null(dim(nbinsmat))){
-      nbinsmat <- matrix(nbinsmat,nrow=cnum,ncol=2)
-    }
-  }
-  if (!is.null(supportmat)){
-    if (is.null(dim(supportmat))){
-      supportmat <- matrix(supportmat,nrow=cnum,ncol=2)
-    }
-  } else{
-    supportmat <- matrix(NA,nrow=cnum,ncol=2)
-  }
-  if (is.null(binselectvec)) binselectvec <- rep('esmv',cnum)
-  if (is.null(scalevec)) scalevec <- rep(1,cnum)
-  if (is.null(kernelvec)) kernelvec <- rep('uni',cnum)
-  if (is.null(covs_evalvec)) covs_evalvec <- rep('mean',cnum)
-  if (is.null(covs_dropvec)) covs_dropvec <- rep(TRUE,cnum)
-  if (is.null(ginv.tolvec)) ginv.tolvec <- rep(1e-20,cnum)
-  if (is.null(masspointsvec)) masspointsvec <- rep('adjust',cnum)
+  pvec <- .rd_per_cutoff(pvec, cnum, 4)
+  hmat <- .rd_sides(hmat, cnum)
+  haux <- if (is.null(hmat)) matrix(Inf,cnum,2) else hmat
+  nbinsmat <- .rd_sides(nbinsmat, cnum)
+  supportmat <- .rd_sides(supportmat, cnum)
+  if (is.null(supportmat)) supportmat <- matrix(NA, cnum, 2)
+  binselectvec <- .rd_per_cutoff(binselectvec, cnum, 'esmv')
+  scalevec <- .rd_per_cutoff(scalevec, cnum, 1)
+  kernelvec <- .rd_per_cutoff(kernelvec, cnum, 'uni')
+  covs_evalvec <- .rd_per_cutoff(covs_evalvec, cnum, 'mean')
+  covs_dropvec <- .rd_per_cutoff(covs_dropvec, cnum, TRUE)
+  ginv.tolvec <- .rd_per_cutoff(ginv.tolvec, cnum, 1e-20)
+  masspointsvec <- .rd_per_cutoff(masspointsvec, cnum, 'adjust')
   if (!is.null(covs_mat)){
     covs_mat <- as.matrix(covs_mat)
     if (!is.null(covs_list)){
@@ -166,14 +154,9 @@ rdmcplot <- function(Y,X,C,nbinsmat=NULL,binselectvec=NULL,scalevec=NULL,
     }
   }
 
-  X0 <- matrix(NA,nrow=length(Y),ncol=cnum)
-  X1 <- matrix(NA,nrow=length(Y),ncol=cnum)
-  YHAT0 <- matrix(NA,nrow=length(Y),ncol=cnum)
-  YHAT1 <- matrix(NA,nrow=length(Y),ncol=cnum)
-  XMEAN <- matrix(NA,nrow=length(Y),ncol=cnum)
-  YMEAN <- matrix(NA,nrow=length(Y),ncol=cnum)
-  CI_l <- matrix(NA,nrow=length(Y),ncol=cnum)
-  CI_r <- matrix(NA,nrow=length(Y),ncol=cnum)
+  # The polynomial grid can be longer than the estimation sample.
+  X0 <- X1 <- YHAT0 <- YHAT1 <- vector("list", cnum)
+  XMEAN <- YMEAN <- CI_l <- CI_r <- vector("list", cnum)
   Cfail <- numeric()
 
 
@@ -185,19 +168,14 @@ rdmcplot <- function(Y,X,C,nbinsmat=NULL,binselectvec=NULL,scalevec=NULL,
   count_fail <- 0
   for (c in clist){
 
-    use <- C==c & X<=c+haux[count,2] & X>=c-haux[count,1]
+    use <- which(C==c & X<=c+haux[count,2] & X>=c-haux[count,1])
     yc <- Y[use]
     xc <- X[use]
-    dc <- D[use]
-    yc0 <- yc[dc==0]
-    yc1 <- yc[dc==1]
-    xc0 <- xc[dc==0]
-    xc1 <- xc[dc==1]
 
     if (!is.null(covs_mat)){
       covs_mat_c <- covs_mat[use,,drop=FALSE]
       if (!is.null(covs_list)){
-        covs_aux <- covs_mat_c[,covs_list[[count]]]
+        covs_aux <- covs_mat_c[,covs_list[[count]],drop=FALSE]
       } else{
         covs_aux <- covs_mat_c
       }
@@ -205,13 +183,7 @@ rdmcplot <- function(Y,X,C,nbinsmat=NULL,binselectvec=NULL,scalevec=NULL,
       covs_aux <- NULL
     }
 
-    if (!is.null(weightsvec)){
-      weights_source <- eval(parse(text=weightsvec[count]), data, parent.frame())
-      if (!is.null(subset) && length(weights_source)==n.orig) weights_source <- weights_source[subset]
-      weightsc <- weights_source[use]
-    } else{
-      weightsc <- NULL
-    }
+    weightsc <- if (!is.null(weightsvec)) weightsvec[use,count]
 
     aux <- try(rdrobust::rdplot(yc,xc,c=c,
                                 nbins=nbinsmat[count,],
@@ -232,41 +204,20 @@ rdmcplot <- function(Y,X,C,nbinsmat=NULL,binselectvec=NULL,scalevec=NULL,
                                 hide=TRUE),
                silent=TRUE)
 
-    #if (class(aux)!="try-error"){
     if (!inherits(aux,'try-error')){
-      xmean <- aux$vars_bins[,2]
-      ymean <- aux$vars_bins[,3]
-
-      xmean <- xmean[!is.na(xmean)]
-      ymean <- ymean[!is.na(ymean)]
-
-      x0 <- aux$vars_poly[aux$vars_poly[,1]<c,1]
-      yhat0 <- aux$vars_poly[aux$vars_poly[,1]<c,2]
-      x1 <- aux$vars_poly[aux$vars_poly[,1]>c,1]
-      yhat1 <- aux$vars_poly[aux$vars_poly[,1]>c,2]
-
-      length(xmean) <- length(Y)
-      length(ymean) <- length(Y)
-      length(x0) <- length(Y)
-      length(yhat0) <- length(Y)
-      length(x1) <- length(Y)
-      length(yhat1) <- length(Y)
-
-      XMEAN[,count] <- xmean
-      YMEAN[,count] <- ymean
-      X0[,count] <- x0
-      X1[,count] <- x1
-      YHAT0[,count] <- yhat0
-      YHAT1[,count] <- yhat1
-
-      if(!is.null(ci)){
-        ci_l <- aux$vars_bins[,8]
-        ci_r <- aux$vars_bins[,9]
-        length(ci_l) <- length(Y)
-        length(ci_r) <- length(Y)
-        CI_l[,count] <- ci_l
-        CI_r[,count] <- ci_r
+      bins <- aux$vars_bins
+      keep <- is.finite(bins[,2]) & is.finite(bins[,3])
+      XMEAN[[count]] <- bins[keep,2]
+      YMEAN[[count]] <- bins[keep,3]
+      if (!is.null(ci)) {
+        CI_l[[count]] <- bins[keep,8]
+        CI_r[[count]] <- bins[keep,9]
       }
+      grid <- aux$vars_poly
+      X0[[count]] <- grid[grid[,1]<c,1]
+      X1[[count]] <- grid[grid[,1]>c,1]
+      YHAT0[[count]] <- grid[grid[,1]<c,2]
+      YHAT1[[count]] <- grid[grid[,1]>c,2]
     } else{
       Cfail <- c(Cfail,c)
       count_fail <- count_fail + 1
@@ -276,33 +227,27 @@ rdmcplot <- function(Y,X,C,nbinsmat=NULL,binselectvec=NULL,scalevec=NULL,
 
   }
 
-  Xmean <- data.frame(XMEAN)
-  Xmean <- Xmean[1:max(colSums(!is.na(Xmean))),]
-  names(Xmean) <- paste0(rep("Xmean"),1:cnum)
-  Ymean <- data.frame(YMEAN)
-  Ymean <- Ymean[1:max(colSums(!is.na(Ymean))),]
-  names(Ymean) <- paste0(rep("Ymean"),1:cnum)
-  X0    <- data.frame(X0)
-  X0    <- X0[1:max(colSums(!is.na(X0))),]
-  names(X0) <- paste0(rep("X0_"),1:cnum)
-  X1    <- data.frame(X1)
-  X1    <- X1[1:max(colSums(!is.na(X1))),]
-  names(X1) <- paste0(rep("X1_"),1:cnum)
-  Yhat0    <- data.frame(YHAT0)
-  Yhat0    <- Yhat0[1:max(colSums(!is.na(Yhat0))),]
-  names(Yhat0) <- paste0(rep("Yhat0_"),1:cnum)
-  Yhat1    <- data.frame(YHAT1)
-  Yhat1    <- Yhat1[1:max(colSums(!is.na(Yhat1))),]
-  names(Yhat1) <- paste0(rep("Yhat1_"),1:cnum)
-  if(!is.null(ci)){
-    CI_l <- data.frame(CI_l)
-    CI_l <- CI_l[1:max(colSums(!is.na(CI_l))),]
-    names(CI_l) <- paste0(rep("CI_l_"),1:cnum)
-    CI_r <- data.frame(CI_r)
-    CI_r <- CI_r[1:max(colSums(!is.na(CI_r))),]
-    names(CI_r) <- paste0(rep("CI_r_"),1:cnum)
+  if (count_fail == cnum) stop("rdplot failed at every cutoff: ", as.character(aux))
+  as_frame <- function(columns, prefix) {
+    nr <- max(lengths(columns))
+    values <- lapply(columns, function(x) {
+      if (is.null(x)) return(rep(NA_real_, nr))
+      length(x) <- nr
+      x
+    })
+    names(values) <- paste0(prefix, seq_len(cnum))
+    as.data.frame(values)
   }
-
+  Xmean <- as_frame(XMEAN, "Xmean")
+  Ymean <- as_frame(YMEAN, "Ymean")
+  X0 <- as_frame(X0, "X0_")
+  X1 <- as_frame(X1, "X1_")
+  Yhat0 <- as_frame(YHAT0, "Yhat0_")
+  Yhat1 <- as_frame(YHAT1, "Yhat1_")
+  if (!is.null(ci)) {
+    CI_l <- as_frame(CI_l, "CI_l_")
+    CI_r <- as_frame(CI_r, "CI_r_")
+  }
 
   #################################################################
   # Plots
@@ -329,6 +274,13 @@ rdmcplot <- function(Y,X,C,nbinsmat=NULL,binselectvec=NULL,scalevec=NULL,
     lty_xline <- rep('dashed',cnum)
   }
 
+  col_bins <- rep_len(col_bins, cnum)
+  col_poly <- rep_len(col_poly, cnum)
+  col_xline <- rep_len(col_xline, cnum)
+  pch_bins <- rep_len(pch_bins, cnum)
+  lty_poly <- rep_len(lty_poly, cnum)
+  lty_xline <- rep_len(lty_xline, cnum)
+
   rdmc_plot <- ggplot() + theme_bw() + labs(x='Running variable', y='Outcome')
 
   if (nobins==FALSE){
@@ -340,7 +292,15 @@ rdmcplot <- function(Y,X,C,nbinsmat=NULL,binselectvec=NULL,scalevec=NULL,
   if (!is.null(ci)){
     for (c in 1:cnum){
       ci_data <- data.frame(x=Xmean[,c], ymin=CI_l[,c], ymax=CI_r[,c])
-      rdmc_plot <- rdmc_plot + geom_errorbar(data=ci_data, aes(x=.data$x,ymin=.data$ymin,ymax=.data$ymax), col=col_bins[c], linetype=1)
+      if (shade) {
+        ci_data$side <- ci_data$x >= clist[c]
+        rdmc_plot <- rdmc_plot + geom_ribbon(data=ci_data,
+          aes(x=.data$x, ymin=.data$ymin, ymax=.data$ymax, group=.data$side),
+          fill=col_bins[c], alpha=.2, na.rm=TRUE)
+      } else {
+        rdmc_plot <- rdmc_plot + geom_errorbar(data=ci_data,
+          aes(x=.data$x, ymin=.data$ymin, ymax=.data$ymax), col=col_bins[c], na.rm=TRUE)
+      }
     }
   }
   if (nopoly==FALSE){

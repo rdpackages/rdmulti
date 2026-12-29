@@ -1,6 +1,6 @@
 ********************************************************************************
 * RDMS: analysis of Regression Discontinuity Designs with multiple scores
-* !version 2.0.0 2026-05-15
+* !version 2.1.0 2026-12-29
 * Authors: Matias Cattaneo, Rocío Titiunik, Gonzalo Vazquez-Bare
 ********************************************************************************
 
@@ -22,6 +22,10 @@ program define rdms, eclass sortpreserve
 ********************************************************************************
 	
 	marksample touse, novarlist
+	if `level'<=0 | `level'>=100 {
+		di as error "level() must be between 0 and 100"
+		exit 198
+	}
 	
 	tokenize `varlist'
 	local yvar `1' 
@@ -43,28 +47,51 @@ program define rdms, eclass sortpreserve
 		exit 102
 	}
 		
-	qui count if `cvar'!=.
+	if "`xvar2'"=="" & "`cvar2'"!="" {
+		di as error "A second cutoff coordinate requires a second score"
+		exit 198
+	}
+	confirm numeric variable `cvar' `cvar2'
+	qui count if !missing(`cvar')
 	local n_cutoffs = r(N)
-	
-	if "`cvar2'"!=""{
-		qui count if `cvar2'!=.
-		local n_cutoffs2 = r(N)
-		if `n_cutoffs'!=`n_cutoffs2' {
-			di as error "cutoffs coordinates incorrectly specified"
+	if !`n_cutoffs' error 2000
+	qui count if missing(`cvar') in 1/`n_cutoffs'
+	if r(N) error 198
+	if "`cvar2'"!="" {
+		qui count if missing(`cvar') != missing(`cvar2')
+		if r(N) {
+			di as error "Specify cutoff coordinates in pairs"
+			exit 198
+		}
+		qui count if `touse' & !missing(`zvar') & !inlist(`zvar',0,1)
+		if r(N) {
+			di as error "Treatment indicator must be binary"
 			exit 198
 		}
 	}
-	
-	if "`range'"!=""{
-		tempvar range_c range_t
+
+	if "`range'"!="" {
+		confirm numeric variable `range'
 		tokenize `range'
-		qui gen double `range_c' = `1' - `cvar'
-		if "`2'"==""{
-			local range_t `1'
-		} 
-		else {
+		if "`3'"!="" error 198
+		tempvar range_c range_t
+		if "`2'"=="" {
+			* A single variable supplies a symmetric radius.
+			qui gen double `range_c' = -`1'
+			qui gen double `range_t' = `1'
+		}
+		else if "`xvar2'"=="" {
+			* Two bounds on the original running variable.
+			qui gen double `range_c' = `1' - `cvar'
 			qui gen double `range_t' = `2' - `cvar'
 		}
+		else {
+			* Left and right distances from the cutoff pair.
+			qui gen double `range_c' = -abs(`1')
+			qui gen double `range_t' = `2'
+		}
+		qui count if missing(`range_c', `range_t') | `range_c'>0 | `range_t'<0 in 1/`n_cutoffs'
+		if r(N) error 198
 	}
 
 	if "`derivvar'"!=""{
@@ -122,8 +149,7 @@ program define rdms, eclass sortpreserve
 			exit 125
 		}
 		if "`hrightvar'"==""{
-			tempvar hrightvar
-			qui gen `hrightvar' = `hvar'
+			local hrightvar `hvar'
 		}
 		else {
 			capture confirm numeric variable `hrightvar'
@@ -153,8 +179,7 @@ program define rdms, eclass sortpreserve
 			exit 125
 		}
 		if "`brightvar'"==""{
-			tempvar brightvar
-			qui gen `brightvar' = `bvar'
+			local brightvar `bvar'
 		}
 		else {
 			capture confirm numeric variable `brightvar'
@@ -362,43 +387,46 @@ program define rdms, eclass sortpreserve
 	if "`nochecks'"!="" local nochecks_opt "nochecks"
 	if "`nowarnings'"!="" local nowarnings_opt "nowarnings"
 	
-	tempname b V
+	local pool_level_opt "level(`level')"
+	if regexm(lower("`pooled_opt'"), "(^|[ ,])level *[(]") local pool_level_opt ""
+
+	tempname b V sampsis coefs CI_rb CI_cl pv_rb pv_cl SE_rb SE_cl H B b_bc b_cl V_rb V_cl
 	
 	if "`xnorm'"==""{
 		mat `b' = J(1,`n_cutoffs',.)
 		mat `V' = J(`n_cutoffs',`n_cutoffs',0)
-		mat b_bc = J(1,`n_cutoffs',.)
-		mat V_rb = J(`n_cutoffs',`n_cutoffs',0)
-		mat b_cl = J(1,`n_cutoffs',.)
-		mat V_cl = J(`n_cutoffs',`n_cutoffs',0)
-		mat sampsis = J(2,`n_cutoffs',.)
-		mat coefs = J(1,`n_cutoffs',.)
-		mat CI_rb = J(2,`n_cutoffs',.)
-		mat CI_cl = J(2,`n_cutoffs',.)
-		mat H = J(2,`n_cutoffs',.)
-		mat B = J(2,`n_cutoffs',.)
-		mat pv_rb = J(1,`n_cutoffs',.)
-		mat pv_cl = J(1,`n_cutoffs',.)
-		mat SE_rb = J(1,`n_cutoffs',.)
-		mat SE_cl = J(1,`n_cutoffs',.)
+		mat `b_bc' = J(1,`n_cutoffs',.)
+		mat `V_rb' = J(`n_cutoffs',`n_cutoffs',0)
+		mat `b_cl' = J(1,`n_cutoffs',.)
+		mat `V_cl' = J(`n_cutoffs',`n_cutoffs',0)
+		mat `sampsis' = J(2,`n_cutoffs',.)
+		mat `coefs' = J(1,`n_cutoffs',.)
+		mat `CI_rb' = J(2,`n_cutoffs',.)
+		mat `CI_cl' = J(2,`n_cutoffs',.)
+		mat `H' = J(2,`n_cutoffs',.)
+		mat `B' = J(2,`n_cutoffs',.)
+		mat `pv_rb' = J(1,`n_cutoffs',.)
+		mat `pv_cl' = J(1,`n_cutoffs',.)
+		mat `SE_rb' = J(1,`n_cutoffs',.)
+		mat `SE_cl' = J(1,`n_cutoffs',.)
 	} 
 	else {
 		mat `b' = J(1,`n_cutoffs'+1,.)
 		mat `V' = J(`n_cutoffs'+1,`n_cutoffs'+1,0)
-		mat b_bc = J(1,`n_cutoffs'+1,.)
-		mat V_rb = J(`n_cutoffs'+1,`n_cutoffs'+1,0)
-		mat b_cl = J(1,`n_cutoffs'+1,.)
-		mat V_cl = J(`n_cutoffs'+1,`n_cutoffs'+1,0)
-		mat sampsis = J(2,`n_cutoffs'+1,.)
-		mat coefs = J(1,`n_cutoffs'+1,.)
-		mat CI_rb = J(2,`n_cutoffs'+1,.)	
-		mat CI_cl= J(2,`n_cutoffs'+1,.)	
-		mat H = J(2,`n_cutoffs'+1,.)
-		mat B = J(2,`n_cutoffs'+1,.)
-		mat pv_rb = J(1,`n_cutoffs'+1,.)
-		mat pv_cl = J(1,`n_cutoffs'+1,.)
-		mat SE_rb = J(1,`n_cutoffs'+1,.)
-		mat SE_cl = J(1,`n_cutoffs'+1,.)
+		mat `b_bc' = J(1,`n_cutoffs'+1,.)
+		mat `V_rb' = J(`n_cutoffs'+1,`n_cutoffs'+1,0)
+		mat `b_cl' = J(1,`n_cutoffs'+1,.)
+		mat `V_cl' = J(`n_cutoffs'+1,`n_cutoffs'+1,0)
+		mat `sampsis' = J(2,`n_cutoffs'+1,.)
+		mat `coefs' = J(1,`n_cutoffs'+1,.)
+		mat `CI_rb' = J(2,`n_cutoffs'+1,.)
+		mat `CI_cl'= J(2,`n_cutoffs'+1,.)
+		mat `H' = J(2,`n_cutoffs'+1,.)
+		mat `B' = J(2,`n_cutoffs'+1,.)
+		mat `pv_rb' = J(1,`n_cutoffs'+1,.)
+		mat `pv_cl' = J(1,`n_cutoffs'+1,.)
+		mat `SE_rb' = J(1,`n_cutoffs'+1,.)
+		mat `SE_cl' = J(1,`n_cutoffs'+1,.)
 	}
 
 
@@ -531,25 +559,25 @@ program define rdms, eclass sortpreserve
 			
 			local colname "`colname' c`c'"
 			
-			mat b_bc[1,`c'] = e(tau_bc)
-			mat V_rb[`c',`c'] = e(se_tau_rb)^2
-			mat b_cl[1,`c'] = e(tau_cl)
-			mat V_cl[`c',`c'] = e(se_tau_cl)^2
-			mat coefs[1,`c'] = e(tau_cl)
-			mat CI_rb[1,`c'] = e(ci_l_rb)
-			mat CI_rb[2,`c'] = e(ci_r_rb)
-			mat CI_cl[1,`c'] = e(ci_l_cl)
-			mat CI_cl[2,`c'] = e(ci_r_cl)
-			mat sampsis[1,`c'] = e(N_h_l)
-			mat sampsis[2,`c'] = e(N_h_r)
-			mat H[1,`c'] = e(h_l)
-			mat H[2,`c'] = e(h_r)
-			mat pv_rb[1,`c'] = e(pv_rb)
-			mat pv_cl[1,`c'] = e(pv_cl)
-			mat B[1,`c'] = e(b_l)
-			mat B[2,`c'] = e(b_r)
-			mat SE_rb[1,`c'] = e(se_tau_rb)
-			mat SE_cl[1,`c'] = e(se_tau_cl)
+			mat `b_bc'[1,`c'] = e(tau_bc)
+			mat `V_rb'[`c',`c'] = e(se_tau_rb)^2
+			mat `b_cl'[1,`c'] = e(tau_cl)
+			mat `V_cl'[`c',`c'] = e(se_tau_cl)^2
+			mat `coefs'[1,`c'] = e(tau_cl)
+			mat `CI_rb'[1,`c'] = e(ci_l_rb)
+			mat `CI_rb'[2,`c'] = e(ci_r_rb)
+			mat `CI_cl'[1,`c'] = e(ci_l_cl)
+			mat `CI_cl'[2,`c'] = e(ci_r_cl)
+			mat `sampsis'[1,`c'] = e(N_h_l)
+			mat `sampsis'[2,`c'] = e(N_h_r)
+			mat `H'[1,`c'] = e(h_l)
+			mat `H'[2,`c'] = e(h_r)
+			mat `pv_rb'[1,`c'] = e(pv_rb)
+			mat `pv_cl'[1,`c'] = e(pv_cl)
+			mat `B'[1,`c'] = e(b_l)
+			mat `B'[2,`c'] = e(b_r)
+			mat `SE_rb'[1,`c'] = e(se_tau_rb)
+			mat `SE_cl'[1,`c'] = e(se_tau_cl)
 
 		}
 	}
@@ -572,8 +600,8 @@ program define rdms, eclass sortpreserve
 				qui gen double `range_c' = .
 				qui gen double `range_t' = .
 				qui sum `xc_`c''
-				qui replace `range_c' = abs(r(min)) in `c'
-				qui replace `range_t' = abs(r(max)) in `c'
+				qui replace `range_c' = r(min) in `c'
+				qui replace `range_t' = r(max) in `c'
 			}
 			
 			if "`derivvar'"!=""{
@@ -668,7 +696,7 @@ program define rdms, eclass sortpreserve
 				local stdvars_opt "stdvars(`stdvars')"
 			}		
 
-			qui rdrobust `yvar' `xc_`c'' if -`range_c'[`c']<=`xc_`c'' & `xc_`c''<=`range_t'[`c'] & `touse', `deriv_opt' `p_opt' `q_opt' `h_opt' `b_opt' `rho_opt' `covs_opt' `covs_drop_opt' ///
+			qui rdrobust `yvar' `xc_`c'' if `range_c'[`c']<=`xc_`c'' & `xc_`c''<=`range_t'[`c'] & `touse', `deriv_opt' `p_opt' `q_opt' `h_opt' `b_opt' `rho_opt' `covs_opt' `covs_drop_opt' ///
 																										   `k_opt' `weights_opt' `bwselect_opt' `vce_opt' `scalepar_opt' `scaleregul_opt' ///
 																										   `fuzzy_opt'  level(`level') `masspoints_opt' `bwcheck_opt' `bwrestrict_opt' `stdvars_opt' ///
 																										   `all_opt' `detail_opt' `vleverage_opt' `nochecks_opt' `nowarnings_opt'
@@ -683,25 +711,25 @@ program define rdms, eclass sortpreserve
 			
 			local colname "`colname' c`c'"
 			
-			mat b_bc[1,`c'] = e(tau_bc)
-			mat V_rb[`c',`c'] = e(se_tau_rb)^2
-			mat b_cl[1,`c'] = e(tau_cl)
-			mat V_cl[`c',`c'] = e(se_tau_cl)^2
-			mat coefs[1,`c'] = e(tau_cl)
-			mat CI_rb[1,`c'] = e(ci_l_rb)
-			mat CI_rb[2,`c'] = e(ci_r_rb)
-			mat CI_cl[1,`c'] = e(ci_l_cl)
-			mat CI_cl[2,`c'] = e(ci_r_cl)
-			mat sampsis[1,`c'] = e(N_h_l)
-			mat sampsis[2,`c'] = e(N_h_r)
-			mat H[1,`c'] = e(h_l)
-			mat H[2,`c'] = e(h_r)
-			mat pv_rb[1,`c'] = e(pv_rb)
-			mat pv_cl[1,`c'] = e(pv_cl)
-			mat B[1,`c'] = e(b_l)
-			mat B[2,`c'] = e(b_r)
-			mat SE_rb[1,`c'] = e(se_tau_rb)
-			mat SE_cl[1,`c'] = e(se_tau_cl)
+			mat `b_bc'[1,`c'] = e(tau_bc)
+			mat `V_rb'[`c',`c'] = e(se_tau_rb)^2
+			mat `b_cl'[1,`c'] = e(tau_cl)
+			mat `V_cl'[`c',`c'] = e(se_tau_cl)^2
+			mat `coefs'[1,`c'] = e(tau_cl)
+			mat `CI_rb'[1,`c'] = e(ci_l_rb)
+			mat `CI_rb'[2,`c'] = e(ci_r_rb)
+			mat `CI_cl'[1,`c'] = e(ci_l_cl)
+			mat `CI_cl'[2,`c'] = e(ci_r_cl)
+			mat `sampsis'[1,`c'] = e(N_h_l)
+			mat `sampsis'[2,`c'] = e(N_h_r)
+			mat `H'[1,`c'] = e(h_l)
+			mat `H'[2,`c'] = e(h_r)
+			mat `pv_rb'[1,`c'] = e(pv_rb)
+			mat `pv_cl'[1,`c'] = e(pv_cl)
+			mat `B'[1,`c'] = e(b_l)
+			mat `B'[2,`c'] = e(b_r)
+			mat `SE_rb'[1,`c'] = e(se_tau_rb)
+			mat `SE_cl'[1,`c'] = e(se_tau_cl)
 			
 			}
 		
@@ -714,7 +742,8 @@ program define rdms, eclass sortpreserve
 	
 	if "`xnorm'"!=""{
 		
-		qui rdrobust `yvar' `xnorm' if `touse', `pooled_opt' `fuzzy_opt' level(`level') `all_opt' `detail_opt' `vleverage_opt' `nochecks_opt' `nowarnings_opt'
+		qui rdrobust `yvar' `xnorm' if `touse', `pooled_opt' `fuzzy_opt' `pool_level_opt' `all_opt' `detail_opt' `vleverage_opt' `nochecks_opt' `nowarnings_opt'
+		local pool_level = e(level)
 		
 		local tau_pooled = e(tau_cl)
 		local h_l_pooled = e(h_l)
@@ -739,23 +768,25 @@ program define rdms, eclass sortpreserve
 		
 		local colname "`colname' pooled"
 		
-		mat b_bc[1,`n_cutoffs'+1] = e(tau_bc)
-		mat V_rb[`n_cutoffs'+1,`n_cutoffs'+1] = e(se_tau_rb)^2
-		mat b_cl[1,`n_cutoffs'+1] = e(tau_cl)
-		mat V_cl[`n_cutoffs'+1,`n_cutoffs'+1] = e(se_tau_cl)^2
-		mat coefs[1,`n_cutoffs'+1] = e(tau_cl)
-		mat CI_rb[1,`n_cutoffs'+1] = e(ci_l_rb)
-		mat CI_rb[2,`n_cutoffs'+1] = e(ci_r_rb)
-		mat CI_cl[1,`n_cutoffs'+1] = e(ci_l_cl)
-		mat CI_cl[2,`n_cutoffs'+1] = e(ci_r_cl)
-		mat sampsis[1,`n_cutoffs'+1] = e(N_h_l)
-		mat sampsis[2,`n_cutoffs'+1] = e(N_h_r)	
-		mat H[1,`n_cutoffs'+1] = e(h_l)
-		mat H[2,`n_cutoffs'+1] = e(h_r)	
-		mat pv_rb[1,`n_cutoffs'+1] = e(pv_rb)
-		mat pv_cl[1,`n_cutoffs'+1] = e(pv_cl)
-		mat SE_rb[1,`n_cutoffs'+1] = e(se_tau_rb)
-		mat SE_cl[1,`n_cutoffs'+1] = e(se_tau_cl)
+		mat `b_bc'[1,`n_cutoffs'+1] = e(tau_bc)
+		mat `V_rb'[`n_cutoffs'+1,`n_cutoffs'+1] = e(se_tau_rb)^2
+		mat `b_cl'[1,`n_cutoffs'+1] = e(tau_cl)
+		mat `V_cl'[`n_cutoffs'+1,`n_cutoffs'+1] = e(se_tau_cl)^2
+		mat `coefs'[1,`n_cutoffs'+1] = e(tau_cl)
+		mat `CI_rb'[1,`n_cutoffs'+1] = e(ci_l_rb)
+		mat `CI_rb'[2,`n_cutoffs'+1] = e(ci_r_rb)
+		mat `CI_cl'[1,`n_cutoffs'+1] = e(ci_l_cl)
+		mat `CI_cl'[2,`n_cutoffs'+1] = e(ci_r_cl)
+		mat `sampsis'[1,`n_cutoffs'+1] = e(N_h_l)
+		mat `sampsis'[2,`n_cutoffs'+1] = e(N_h_r)
+		mat `H'[1,`n_cutoffs'+1] = e(h_l)
+		mat `H'[2,`n_cutoffs'+1] = e(h_r)
+		mat `B'[1,`n_cutoffs'+1] = e(b_l)
+		mat `B'[2,`n_cutoffs'+1] = e(b_r)
+		mat `pv_rb'[1,`n_cutoffs'+1] = e(pv_rb)
+		mat `pv_cl'[1,`n_cutoffs'+1] = e(pv_cl)
+		mat `SE_rb'[1,`n_cutoffs'+1] = e(se_tau_rb)
+		mat `SE_cl'[1,`n_cutoffs'+1] = e(se_tau_cl)
 	}
 	
 ********************************************************************************
@@ -763,12 +794,12 @@ program define rdms, eclass sortpreserve
 ********************************************************************************
 	
 	if "`conventional'"==""{	
-		mat `b' = b_bc
-		mat `V' = V_rb
+		mat `b' = `b_bc'
+		mat `V' = `V_rb'
 	}
 	else{
-		mat `b' = b_cl
-		mat `V' = V_cl
+		mat `b' = `b_cl'
+		mat `V' = `V_cl'
 	}
 	
 ********************************************************************************
@@ -790,18 +821,18 @@ program define rdms, eclass sortpreserve
 	if "`conventional'"==""{
 		if "`xvar2'"==""{
 			forvalues c = 1/`n_cutoffs'{
-				di as res %15.3f `cutoff_`c''	as text _col(14) "{c |}"	as res	_col(19) %9.3f coefs[1,`c'] 			_col(29)  %9.3f pv_rb[1,`c']			_col(40) %9.2f CI_rb[1,`c'] %9.2f CI_rb[2,`c']						_col(60) %7.2f H[1,`c'] %7.2f H[2,`c'] 						_col(75) %6.0f sampsis[1,`c']+sampsis[2,`c']
+				di as res %15.3f `cutoff_`c''	as text _col(14) "{c |}"	as res	_col(19) %9.3f `coefs'[1,`c'] 			_col(29)  %9.3f `pv_rb'[1,`c']			_col(40) %9.2f `CI_rb'[1,`c'] %9.2f `CI_rb'[2,`c']						_col(60) %7.2f `H'[1,`c'] %7.2f `H'[2,`c'] 						_col(75) %6.0f `sampsis'[1,`c']+`sampsis'[2,`c']
 			}
 		}
 		else{
 			forvalues c = 1/`n_cutoffs'{
-				di as res "{ralign 15: `cutoff_`c''}"	as text _col(14) "{c |}"	as res	_col(19) %9.3f coefs[1,`c'] 			_col(29)  %9.3f pv_rb[1,`c']			_col(40) %9.2f CI_rb[1,`c'] %9.2f CI_rb[2,`c']						_col(60) %7.2f H[1,`c'] %7.2f H[2,`c'] 						_col(75) %6.0f sampsis[1,`c']+sampsis[2,`c']
+				di as res "{ralign 15: `cutoff_`c''}"	as text _col(14) "{c |}"	as res	_col(19) %9.3f `coefs'[1,`c'] 			_col(29)  %9.3f `pv_rb'[1,`c']			_col(40) %9.2f `CI_rb'[1,`c'] %9.2f `CI_rb'[2,`c']						_col(60) %7.2f `H'[1,`c'] %7.2f `H'[2,`c'] 						_col(75) %6.0f `sampsis'[1,`c']+`sampsis'[2,`c']
 			}
 		}
 
 		if "`xnorm'"!=""{
 			di as text "{hline 15}{c +}{hline 64}"
-			di as res "{ralign 15:Pooled}"  		as text _col(14) "{c |}"	as res	_col(19) %9.3f coefs[1,`n_cutoffs'+1] 	_col(29)  %9.3f pv_rb[1,`n_cutoffs'+1]	_col(40) %9.2f CI_rb[1,`n_cutoffs'+1] %9.2f CI_rb[2,`n_cutoffs'+1] 	_col(60) %7.2f H[1,`n_cutoffs'+1] %7.2f H[2,`n_cutoffs'+1] 	_col(75) %6.0f sampsis[1,`n_cutoffs'+1]+sampsis[2,`n_cutoffs'+1]
+			di as res "{ralign 15:Pooled}"  		as text _col(14) "{c |}"	as res	_col(19) %9.3f `coefs'[1,`n_cutoffs'+1] 	_col(29)  %9.3f `pv_rb'[1,`n_cutoffs'+1]	_col(40) %9.2f `CI_rb'[1,`n_cutoffs'+1] %9.2f `CI_rb'[2,`n_cutoffs'+1] 	_col(60) %7.2f `H'[1,`n_cutoffs'+1] %7.2f `H'[2,`n_cutoffs'+1] 	_col(75) %6.0f `sampsis'[1,`n_cutoffs'+1]+`sampsis'[2,`n_cutoffs'+1]
 			di as text "{hline 15}{c BT}{hline 64}"
 		}
 		else {
@@ -811,18 +842,18 @@ program define rdms, eclass sortpreserve
 	else{
 		if "`xvar2'"==""{
 			forvalues c = 1/`n_cutoffs'{
-				di as res %15.3f `cutoff_`c''	as text _col(14) "{c |}"	as res	_col(19) %9.3f coefs[1,`c'] 			_col(29)  %9.3f pv_cl[1,`c']			_col(40) %9.2f CI_cl[1,`c'] %9.2f CI_cl[2,`c']						_col(60) %7.2f H[1,`c'] %7.2f H[2,`c'] 						_col(75) %6.0f sampsis[1,`c']+sampsis[2,`c']
+				di as res %15.3f `cutoff_`c''	as text _col(14) "{c |}"	as res	_col(19) %9.3f `coefs'[1,`c'] 			_col(29)  %9.3f `pv_cl'[1,`c']			_col(40) %9.2f `CI_cl'[1,`c'] %9.2f `CI_cl'[2,`c']						_col(60) %7.2f `H'[1,`c'] %7.2f `H'[2,`c'] 						_col(75) %6.0f `sampsis'[1,`c']+`sampsis'[2,`c']
 			}
 		}
 		else{
 			forvalues c = 1/`n_cutoffs'{
-				di as res "{ralign 15: `cutoff_`c''}"	as text _col(14) "{c |}"	as res	_col(19) %9.3f coefs[1,`c'] 			_col(29)  %9.3f pv_cl[1,`c']			_col(40) %9.2f CI_cl[1,`c'] %9.2f CI_cl[2,`c']						_col(60) %7.2f H[1,`c'] %7.2f H[2,`c'] 						_col(75) %6.0f sampsis[1,`c']+sampsis[2,`c']
+				di as res "{ralign 15: `cutoff_`c''}"	as text _col(14) "{c |}"	as res	_col(19) %9.3f `coefs'[1,`c'] 			_col(29)  %9.3f `pv_cl'[1,`c']			_col(40) %9.2f `CI_cl'[1,`c'] %9.2f `CI_cl'[2,`c']						_col(60) %7.2f `H'[1,`c'] %7.2f `H'[2,`c'] 						_col(75) %6.0f `sampsis'[1,`c']+`sampsis'[2,`c']
 			}
 		}
 
 		if "`xnorm'"!=""{
 			di as text "{hline 15}{c +}{hline 64}"
-			di as res "{ralign 15:Pooled}"  		as text _col(14) "{c |}"	as res	_col(19) %9.3f coefs[1,`n_cutoffs'+1] 	_col(29)  %9.3f pv_cl[1,`n_cutoffs'+1]	_col(40) %9.2f CI_cl[1,`n_cutoffs'+1] %9.2f CI_cl[2,`n_cutoffs'+1] 	_col(60) %7.2f H[1,`n_cutoffs'+1] %7.2f H[2,`n_cutoffs'+1] 	_col(75) %6.0f sampsis[1,`n_cutoffs'+1]+sampsis[2,`n_cutoffs'+1]
+			di as res "{ralign 15:Pooled}"  		as text _col(14) "{c |}"	as res	_col(19) %9.3f `coefs'[1,`n_cutoffs'+1] 	_col(29)  %9.3f `pv_cl'[1,`n_cutoffs'+1]	_col(40) %9.2f `CI_cl'[1,`n_cutoffs'+1] %9.2f `CI_cl'[2,`n_cutoffs'+1] 	_col(60) %7.2f `H'[1,`n_cutoffs'+1] %7.2f `H'[2,`n_cutoffs'+1] 	_col(75) %6.0f `sampsis'[1,`n_cutoffs'+1]+`sampsis'[2,`n_cutoffs'+1]
 			di as text "{hline 15}{c BT}{hline 64}"
 		}
 		else {
@@ -835,71 +866,35 @@ program define rdms, eclass sortpreserve
 ** Plots
 ********************************************************************************
 	
-	if "`plot'"!=""{
-	
-		if "`xnorm'"!=""{	
-			capture drop _aux_*
-			tempvar aux_count aux_ci_l aux_ci_r aux_pooled aux_cutoffs aux_tag
-			
-			qui gen `aux_count' = _n in 1/`n_cutoffs'
-			
-			local xmax_range = `n_cutoffs'+.2
-			
-			* Plot coefficients
-					
-			qui gen `aux_ci_l' = `ci_l_pooled' in 1/`n_cutoffs'
-			qui gen `aux_ci_r' = `ci_r_pooled' in 1/`n_cutoffs'
-			qui gen `aux_pooled' = `tau_pooled' in 1/`n_cutoffs'
-			mat Ct = coefs[1,2...]
-			mat Ct = Ct'
-			
-			if "`conventional'"==""{
-				mat CIt = CI_rb[1...,2...]	
-			}
-			else{
-				mat CIt = CI_cl[1...,2...]
-			}
-			
-			mat CIt = CIt'
-			svmat Ct, names(_aux_coefs)
-			svmat CIt, names(_aux_ci)
-			twoway (rarea `aux_ci_r' `aux_ci_l' `aux_count', sort color(gs11)) ///
-				   (rcap _aux_ci1 _aux_ci2 `aux_count', lcolor(navy)) ///
-				   (scatter _aux_coefs1 `aux_count', mcolor(navy)) ///
-				   (line `aux_pooled' `aux_count', lcolor(gs6)), ///
-				   yline(0, lpattern(shortdash) lcolor(black)) ///
-				   xtitle("Cutoff") ytitle("Treatment effect") ///
-				   legend(order(3 "Estimate" 2 "95% CI" 4 "Pooled estimate" 1 "95% CI for pooled estimate" )) ///
-				   xlabel(1(1)`n_cutoffs') xscale(range(0.8 `xmax_range')) `graph_opt'
-			
-			drop _aux_*
-		}
-		else {
-			capture drop _aux_*
-			tempvar aux_count
-			qui gen `aux_count' = _n in 1/`n_cutoffs'
-			local xmax_range = `n_cutoffs'+.2
-			
-			* Plot coefficients
-					
-			mat Ct = coefs
-			mat Ct = Ct'
-			mat CIt = CI_rb
-			mat CIt = CIt'
-			svmat Ct, names(_aux_coefs)
-			svmat CIt, names(_aux_ci)
-			twoway (rcap _aux_ci1 _aux_ci2 `aux_count', lcolor(navy)) ///
-				   (scatter _aux_coefs1 `aux_count', mcolor(navy)), ///
-				   yline(0, lpattern(shortdash) lcolor(black)) ///
-				   xtitle("Cutoff") ytitle("Treatment effect") ///
-				   legend(order(2 "Estimate" 1 "95% CI")) ///
-				   xlabel(1(1)`n_cutoffs') xscale(range(0.8 `xmax_range')) `graph_opt'
-			
-			drop _aux_*
-		}
+	if "`xnorm'"!="" {
+		if `pool_level' != `level' di as text "Pooled CI uses `pool_level'%."
 	}
-	
-	
+	if "`plot'"!="" {
+		tempvar aux_count estimate lower upper
+		local show_ci `CI_rb'
+		if "`conventional'"!="" local show_ci `CI_cl'
+		qui gen `aux_count' = _n in 1/`n_cutoffs'
+		qui gen double `estimate' = `coefs'[1,_n] in 1/`n_cutoffs'
+		qui gen double `lower' = `show_ci'[1,_n] in 1/`n_cutoffs'
+		qui gen double `upper' = `show_ci'[2,_n] in 1/`n_cutoffs'
+		local xmax_range = `n_cutoffs'+.2
+		local legend_order `"2 "Estimate" 1 "`level'% CI""'
+		if "`xnorm'"!="" {
+			tempvar aux_ci_l aux_ci_r aux_pooled
+			qui gen double `aux_ci_l' = `ci_l_pooled' in 1/`n_cutoffs'
+			qui gen double `aux_ci_r' = `ci_r_pooled' in 1/`n_cutoffs'
+			qui gen double `aux_pooled' = `tau_pooled' in 1/`n_cutoffs'
+			local band "(rarea `aux_ci_r' `aux_ci_l' `aux_count', sort color(gs11))"
+			local line "(line `aux_pooled' `aux_count', lcolor(gs6))"
+			local legend_order `"3 "Estimate" 2 "`level'% CI" 4 "Pooled estimate" 1 "`pool_level'% pooled CI""'
+		}
+		twoway `band' (rcap `lower' `upper' `aux_count', lcolor(navy)) ///
+			(scatter `estimate' `aux_count', mcolor(navy)) `line', ///
+			yline(0, lpattern(shortdash) lcolor(black)) ///
+			xtitle("Cutoff") ytitle("Treatment effect") legend(order(`legend_order')) ///
+			xlabel(1(1)`n_cutoffs') xscale(range(0.8 `xmax_range')) `graph_opt'
+	}
+
 ********************************************************************************
 ** Return values
 ********************************************************************************
@@ -907,21 +902,24 @@ program define rdms, eclass sortpreserve
 	matname `b' `colname', columns(.) explicit
 	matname `V' `colname', explicit
 	
-	matname H "left right", rows(.) explicit
-	matname sampsis "left right", rows(.) explicit
-	
+	foreach result in sampsis coefs CI_rb CI_cl pv_rb pv_cl SE_rb SE_cl H B {
+		matname ``result'' `colname', columns(.) explicit
+	}
+	foreach result in sampsis H B {
+		matname ``result'' "left right", rows(.) explicit
+	}
 	ereturn post `b' `V'
 	
-	ereturn matrix sampsis = sampsis
-	ereturn matrix B = B
-	ereturn matrix H = H
-	ereturn matrix SE_cl = SE_cl
-	ereturn matrix SE_rb = SE_rb
-	ereturn matrix CI_cl = CI_cl
-	ereturn matrix CI_rb = CI_rb
-	ereturn matrix pv_cl = pv_cl
-	ereturn matrix pv_rb = pv_rb
-	ereturn matrix coefs = coefs
+	ereturn matrix sampsis = `sampsis'
+	ereturn matrix B = `B'
+	ereturn matrix H = `H'
+	ereturn matrix SE_cl = `SE_cl'
+	ereturn matrix SE_rb = `SE_rb'
+	ereturn matrix CI_cl = `CI_cl'
+	ereturn matrix CI_rb = `CI_rb'
+	ereturn matrix pv_cl = `pv_cl'
+	ereturn matrix pv_rb = `pv_rb'
+	ereturn matrix coefs = `coefs'
 	
 	ereturn local cmd "rdms"
 

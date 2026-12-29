@@ -204,3 +204,27 @@ def test_rdmcplot_draws_ten_cutoffs_and_the_given_markers():
 
     assert len(result["cfail"]) == 0
     assert [line.get_marker() for line in result["rdmc_plot"].lines] == markers
+
+
+@pytest.mark.parametrize("command", ["rdmc", "rdms"])
+def test_level_applies_to_the_pooled_estimate(command):
+    y, x, c = multicutoff_data()
+
+    def pooled(**options):
+        if command == "rdmc":
+            result = vars(quiet_call(rdmc, y, x, c, **options))
+        else:
+            result = quiet_call(rdms, y, x, np.array([33, 66]), xnorm=x - c, **options)
+        return (unbox(ci).to_numpy(dtype=float)[:, -1] for ci in (result["CI"], result["CI_cl"]))
+
+    def direct(**options):
+        return rdrobust(y, x - c, **options).ci.to_numpy(dtype=float)
+
+    cases = [({"level": level, "pooled_opt": "h=20"}, {"level": level, "h": 20}) for level in (90, 95, 99)]
+    cases.append(({"level": 90}, {"level": 90}))
+    # A level in pooled_opt is kept.
+    cases.append(({"level": 90, "pooled_opt": "h=20, level=99"}, {"level": 99, "h": 20}))
+    for options, expected in cases:
+        robust, conventional = pooled(**options)
+        np.testing.assert_allclose(robust, direct(**expected)[2], rtol=1e-10)
+        np.testing.assert_allclose(conventional, direct(**expected)[0], rtol=1e-10)

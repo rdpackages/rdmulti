@@ -6,6 +6,8 @@ The package `rdmulti` implements estimation, inference, and graphical procedures
 - `rdmcplot`: data-driven RD plots for multi-cutoff designs.
 - `rdms`: point estimation and robust bias-corrected inference for multi-score designs.
 
+For changes in 2.1.0, see the [changelog](CHANGELOG.md) and the [Python migration notes](Python/rdmulti/README.md#updating-code-from-version-201).
+
 ## Python Implementation
 
 To install/update in Python type:

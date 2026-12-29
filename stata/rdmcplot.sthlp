@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 2.0.0 2026-05-15}{...}
+{* *! version 2.1.0 2026-12-29}{...}
 {viewerjumpto "Syntax" "rdms##syntax"}{...}
 {viewerjumpto "Description" "rdms##description"}{...}
 {viewerjumpto "Options" "rdms##options"}{...}
@@ -168,7 +168,7 @@ See {help rdplot:rdplot} for details.{p_end}
 
 {dlgtab:Generate Variables}
 
-{p 4 8}{cmd:genvars} generates variables to replicate plots by hand. Variable labels indicate the corresponding cutoff.{p_end}
+{p 4 8}{cmd:genvars} generates variables to replicate plots by hand. Variable labels indicate the corresponding cutoff. Existing {cmd:rdplot} output names or requested {cmd:rdmcplot} output names cause an error to protect existing data.{p_end}
 {p 8 8}{cmd:rdmcplot_hat_y_{it:c}} predicted value of the outcome variable given by the global polynomial estimator in cutoff number {it:c}.{p_end}
 {p 8 8}{cmd:rdmcplot_mean_x_{it:c}} sample mean of the running variable within the corresponding bin for each observation in cutoff number {it:c}.{p_end}
 {p 8 8}{cmd:rdmcplot_mean_y_{it:c}} sample mean of the outcome variable within the corresponding bin for each observation in cutoff number {it:c}.{p_end}

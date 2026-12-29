@@ -1,11 +1,11 @@
 ********************************************************************************
 * RDMCPLOT: Regression discontinuity plots with multiple cutoffs
-* !version 2.0.0 2026-05-15
+* !version 2.1.0 2026-12-29
 * Authors: Matias Cattaneo, Rocío Titiunik, Gonzalo Vazquez-Bare
 ********************************************************************************
 
 capture program drop rdmcplot
-program define rdmcplot, rclass 
+program define rdmcplot, rclass sortpreserve
 	syntax varlist (min=2 max=2) [if] [in], Cvar(string) [Pvar(string) NBINSvar(string) NBINSRightvar(string) ///
 														  COVSvar(string) COVS_EVALvar(string) COVS_DROPvar(string) BINSELECTvar(string) ///
 														  SCALEvar(string) SCALERightvar(string) ///
@@ -50,6 +50,7 @@ program define rdmcplot, rclass
 
 	qui levelsof `cvar' if `touse', local(clist)
 	local n_cutoffs: word count `clist'
+	if !`n_cutoffs' error 2000
 	
 	if "`pvar'"!=""{
 		capture confirm numeric variable `pvar'
@@ -78,8 +79,7 @@ program define rdmcplot, rclass
 			exit 125
 		}
 		if "`nbinsrightvar'"==""{
-			tempvar nbinsrightvar
-			qui gen `nbinsrightvar' = `nbinsvar'
+			local nbinsrightvar `nbinsvar'
 		}
 		else{
 			capture confirm numeric variable `nbinsrightvar'
@@ -165,8 +165,7 @@ program define rdmcplot, rclass
 			exit 125
 		}
 		if "`scalerightvar'"==""{
-			tempvar scalerightvar
-			qui gen `scalerightvar' = `scalevar'
+			local scalerightvar `scalevar'
 		}
 		else{
 			capture confirm numeric variable `scalerightvar'
@@ -224,8 +223,7 @@ program define rdmcplot, rclass
 			exit 125
 		}
 		if "`hrightvar'"==""{
-			tempvar hrightvar
-			qui gen `hrightvar' = `hvar'
+			local hrightvar `hvar'
 		}
 		else {
 			capture confirm numeric variable `hrightvar'
@@ -255,8 +253,7 @@ program define rdmcplot, rclass
 			exit 125
 		}
 		if "`supportrightvar'"==""{
-			tempvar supportrightvar
-			qui gen `supportrightvar' = `supportvar'
+			local supportrightvar `supportvar'
 		}
 		else{
 			capture confirm numeric variable `supportrightvar'
@@ -344,11 +341,24 @@ program define rdmcplot, rclass
 
 	local i = 1
 	local count_fail = 0
-	foreach c of numlist `clist'{
+	local fields id N min_bin max_bin mean_bin mean_x mean_y se_y ci_l ci_r hat_y
+	foreach field of local fields {
+		confirm new variable rdplot_`field'
+	}
+	if "`genvars'"!="" {
+		forvalues k=1/`n_cutoffs' {
+			foreach field in hat_y mean_y mean_x ci_l ci_r {
+				if `ci'==0 & inlist("`field'","ci_l","ci_r") continue
+				confirm new variable rdmcplot_`field'_`k'
+			}
+		}
+	}
+	tempname c_failed coef_l coef_r
+	foreach c of local clist {
 		
 		tempvar yhat_`i' ybar_`i' xbar_`i' cileft_`i' ciright_`i'
 		
-		if mod(`i',10)==0{
+		if mod(`i'-1,10)==0{
 			local colorlist1 "`colorlist'" 
 		}
 		gettoken color colorlist1 : colorlist1
@@ -404,7 +414,7 @@ program define rdmcplot, rclass
 			local hleft = `hvar'[`i']		
 			local hright = `hrightvar'[`i']			
 			local h_opt "h(`hleft' `hright')"
-			local range_cond "& `c'-`hleft'<=`xvar' & `xvar'<=`c'+`hright'"
+			local range_cond "& (`c')-`hleft'<=`xvar' & `xvar'<=(`c')+`hright'"
 		}
 		
 		if "`supportvar'"!=""{
@@ -437,136 +447,82 @@ program define rdmcplot, rclass
 			local xline_opt "`xlineopt'"
 		}
 		
-		if `ci'==0{
-
-			qui {
-				capture drop rdplot_*
-				capture rdplot `yvar' `xvar' if abs(`cvar'-`c')<=c(epsfloat) & `touse' `range_cond', c(`c') `p_opt' `nbins_opt' `covs_opt' `covs_eval_opt' `covs_drop_opt' `binselect_opt' ///
-					                                                                                 `scale_opt' `kernel_opt' `weights_opt' `h_opt' `support_opt' `masspoints_opt' genvars hide
-				if _rc!=0{
-					if `count_fail'==0{
-						mat c_failed = J(1,1,`c')
-					}
-					else{
-						mat c_failed = (c_failed,`c')
-					}
-					local ++count_fail
+		if `ci'!=0 local ci_opt "ci(`ci') `shade_opt'"
+		qui {
+			capture rdplot `yvar' `xvar' if `cvar'==`c' & `touse' `range_cond', c(`c') `p_opt' `nbins_opt' `covs_opt' `covs_eval_opt' `covs_drop_opt' `binselect_opt' ///
+				                                                                                 `scale_opt' `kernel_opt' `weights_opt' `h_opt' `support_opt' `masspoints_opt' genvars hide `ci_opt'
+			if _rc!=0{
+				if `count_fail'==0{
+					mat `c_failed' = J(1,1,`c')
 				}
-				else {
-					gen double `yhat_`i'' = rdplot_hat_y
-					gen double `ybar_`i'' = rdplot_mean_y	
-					gen double `xbar_`i'' = rdplot_mean_x
-					mat coef_l_`i' = e(coef_l)
-					mat coef_r_`i' = e(coef_r)
-					local p_aux = rowsof(coef_l_`i')-1
-					local coef_l_`i'_0 = coef_l_`i'[1, 1]
-					local coef_r_`i'_0 = coef_r_`i'[1, 1]
-					local eq_l_`i' "y = `coef_l_`i'_0'"
-					local eq_r_`i' "y = `coef_r_`i'_0'"
-					forvalues k = 1/`p_aux'{
-						local coef_l_`i'_`k' = coef_l_`i'[`k'+1, 1]
-						local coef_r_`i'_`k' = coef_r_`i'[`k'+1, 1]
-						local eq_l_`i' "`eq_l_`i'' + `coef_l_`i'_`k''*(x-`c')^`k'"
-						local eq_r_`i' "`eq_r_`i'' + `coef_r_`i'_`k''*(x-`c')^`k'"
-					}	
-					if "`genvars'" != ""{
-						gen double rdmcplot_hat_y_`i' = `yhat_`i''
-						gen double rdmcplot_mean_y_`i' = `ybar_`i''
-						gen double rdmcplot_mean_x_`i' = `xbar_`i''
+				else{
+					mat `c_failed' = (`c_failed',`c')
+				}
+				local ++count_fail
+			}
+			else {
+				gen double `yhat_`i'' = rdplot_hat_y
+				gen double `ybar_`i'' = rdplot_mean_y
+				gen double `xbar_`i'' = rdplot_mean_x
+				if `ci'!=0 gen double `cileft_`i'' = rdplot_ci_l
+				if `ci'!=0 gen double `ciright_`i'' = rdplot_ci_r
+				mat `coef_l' = e(coef_l)
+				mat `coef_r' = e(coef_r)
+				local p_aux = rowsof(`coef_l')-1
+				local coef_l_`i'_0 = `coef_l'[1, 1]
+				local coef_r_`i'_0 = `coef_r'[1, 1]
+				local eq_l_`i' "y = `coef_l_`i'_0'"
+				local eq_r_`i' "y = `coef_r_`i'_0'"
+				forvalues k = 1/`p_aux'{
+					local coef_l_`i'_`k' = `coef_l'[`k'+1, 1]
+					local coef_r_`i'_`k' = `coef_r'[`k'+1, 1]
+					local eq_l_`i' "`eq_l_`i'' + `coef_l_`i'_`k''*(x-`c')^`k'"
+					local eq_r_`i' "`eq_r_`i'' + `coef_r_`i'_`k''*(x-`c')^`k'"
+				}
+				if "`genvars'" != ""{
+					qui gen double rdmcplot_hat_y_`i' = `yhat_`i''
+					qui gen double rdmcplot_mean_y_`i' = `ybar_`i''
+					qui gen double rdmcplot_mean_x_`i' = `xbar_`i''
+					if `ci'!=0 qui gen double rdmcplot_ci_l_`i' = `cileft_`i''
+					if `ci'!=0 qui gen double rdmcplot_ci_r_`i' = `ciright_`i''
 
-						label variable rdmcplot_hat_y_`i' "Predicted polynomial for c=`c'"
-						label variable rdmcplot_mean_y_`i' "Bin mean of y for c=`c'"
-						label variable rdmcplot_mean_x_`i' "Bin mean of x for c=`c'"
+					label variable rdmcplot_hat_y_`i' "Predicted polynomial for c=`c'"
+					label variable rdmcplot_mean_y_`i' "Bin mean of y for c=`c'"
+					label variable rdmcplot_mean_x_`i' "Bin mean of x for c=`c'"
+					if `ci'!=0 label variable rdmcplot_ci_l_`i' "Left CI for c=`c'"
+					if `ci'!=0 label variable rdmcplot_ci_r_`i' "Right CI for c=`c'"
+				}
+
+				local scat_plots "`scat_plots' (scatter `ybar_`i'' `xbar_`i'', msize(small) mcolor(`color') `bins_opt')"
+				sum `xbar_`i'' if `cvar'==`c' `range_cond' & `touse'
+				local range_min = r(min)
+				local range_max = r(max)
+				local range_l_`i' = "`range_min' `c'"
+				local range_r_`i' = "`c' `range_max'"
+				local line_plots "`line_plots' (function `eq_r_`i'', range(`c' `range_max') lwidth(medthin) lcolor(`color') `line_opt')(function `eq_l_`i'', range(`range_min' `c') lwidth(medthin) lcolor(`color') `line_opt')"
+				if `ci'!=0 {
+					if "`shade'"=="" local ci_plots "`ci_plots' (rcap `cileft_`i'' `ciright_`i'' `xbar_`i'', lcolor(`color'))"
+					else {
+						foreach side in < >= {
+							local ci_plots "`ci_plots' (rarea `cileft_`i'' `ciright_`i'' `xbar_`i'' if `xbar_`i'' `side' `c', sort color(`color'%20) lwidth(none))"
+						}
 					}
-					local scat_plots "`scat_plots' (scatter `ybar_`i'' `xbar_`i'', msize(small) mcolor(`color') `bins_opt')"
-					sum `xbar_`i'' if abs(`cvar'-`c')<=c(epsfloat) `range_cond' & `touse'					
-					local range_min = r(min)
-					local range_max = r(max)
-					local range_l_`i' = "`range_min' `c'"
-					local range_r_`i' = "`c' `range_max'"
-					local line_plots "`line_plots' (function `eq_r_`i'', range(`c' `range_max') lwidth(medthin) lcolor(`color') `line_opt')(function `eq_l_`i'', range(`range_min' `c') lwidth(medthin) lcolor(`color') `line_opt')"
+				}
 
-					if "`noxline'" == ""{
-						if "`xlineoptvar'" == ""{
-							local xline_plots "`xline_plots' xline(`c', lcolor(`color') lwidth(medthin) lpattern(shortdash) `xline_opt')"
-						}
-						else {
-							local xline_plots "`xline_plots' xline(`c', `xline_opt')"
-						}
+				if "`noxline'" == ""{
+					if "`xlineoptvar'" == ""{
+						local xline_plots "`xline_plots' xline(`c', lcolor(`color') lwidth(medthin) lpattern(shortdash) `xline_opt')"
+					}
+					else {
+						local xline_plots "`xline_plots' xline(`c', `xline_opt')"
 					}
 				}
 			}
 		}
-
-		else {
-			
-			qui {
-				capture drop rdplot_*
-				capture rdplot `yvar' `xvar' if abs(`cvar'-`c')<=c(epsfloat) & `touse' `range_cond', c(`c') `p_opt' `nbins_opt' `covs_opt' `covs_eval_opt' `covs_drop_opt' `binselect_opt' ///
-					                                                                                 `scale_opt' `kernel_opt' `weights_opt' `h_opt' `support_opt' `masspoints_opt' genvars hide ci(`ci') `shade_opt'
-				if _rc!=0{
-					if `count_fail'==0{
-						mat c_failed = J(1,1,`c')
-					}
-					else{
-						mat c_failed = (c_failed,`c')
-					}
-					local ++count_fail
-				}
-				else {
-					gen double `yhat_`i'' = rdplot_hat_y
-					gen double `ybar_`i'' = rdplot_mean_y	
-					gen double `xbar_`i'' = rdplot_mean_x
-					gen double `cileft_`i'' = rdplot_ci_l
-					gen double `ciright_`i'' = rdplot_ci_r 
-					mat coef_l_`i' = e(coef_l)
-					mat coef_r_`i' = e(coef_r)
-					local p_aux = rowsof(coef_l_`i')-1
-					local coef_l_`i'_0 = coef_l_`i'[1, 1]
-					local coef_r_`i'_0 = coef_r_`i'[1, 1]
-					local eq_l_`i' "y = `coef_l_`i'_0'"
-					local eq_r_`i' "y = `coef_r_`i'_0'"
-					forvalues k = 1/`p_aux'{
-						local coef_l_`i'_`k' = coef_l_`i'[`k'+1, 1]
-						local coef_r_`i'_`k' = coef_r_`i'[`k'+1, 1]
-						local eq_l_`i' "`eq_l_`i'' + `coef_l_`i'_`k''*(x-`c')^`k'"
-						local eq_r_`i' "`eq_r_`i'' + `coef_r_`i'_`k''*(x-`c')^`k'"
-					}
-					if "`genvars'" != ""{
-						qui gen double rdmcplot_hat_y_`i' = `yhat_`i''
-						qui gen double rdmcplot_mean_y_`i' = `ybar_`i''
-						qui gen double rdmcplot_mean_x_`i' = `xbar_`i''
-						qui gen double rdmcplot_ci_l_`i' = `cileft_`i''
-						qui gen double rdmcplot_ci_r_`i' = `ciright_`i''
-
-						label variable rdmcplot_hat_y_`i' "Predicted polynomial for c=`c'"
-						label variable rdmcplot_mean_y_`i' "Bin mean of y for c=`c'"
-						label variable rdmcplot_mean_x_`i' "Bin mean of x for c=`c'"
-						label variable rdmcplot_ci_l_`i' "Left CI for c=`c'"
-						label variable rdmcplot_ci_r_`i' "Right CI for c=`c'"
-					}
-
-					local scat_plots "`scat_plots' (scatter `ybar_`i'' `xbar_`i'', msize(small) mcolor(`color') `bins_opt')"				
-					sum `xbar_`i'' if abs(`cvar'-`c')<=c(epsfloat) `range_cond' & `touse'
-					local range_min = r(min)
-					local range_max = r(max)
-					local range_l_`i' = "`range_min' `c'"
-					local range_r_`i' = "`c' `range_max'"
-					local line_plots "`line_plots' (function `eq_r_`i'', range(`c' `range_max') lwidth(medthin) lcolor(`color') `line_opt')(function `eq_l_`i'', range(`range_min' `c') lwidth(medthin) lcolor(`color') `line_opt')"
-					local ci_plots "`ci_plots' (rcap `cileft_`i'' `ciright_`i'' `xbar_`i'', lcolor(`color'))"
-
-					if "`noxline'" == ""{
-						if "`xlineoptvar'" == ""{
-							local xline_plots "`xline_plots' xline(`c', lcolor(`color') lwidth(medthin) lpattern(shortdash) `xline_opt')"
-						}
-						else {
-							local xline_plots "`xline_plots' xline(`c', `xline_opt')"
-						}
-					}
-				}
-			}
+		foreach field of local fields {
+			capture confirm variable rdplot_`field', exact
+			if !_rc drop rdplot_`field'
 		}
-
 		local ++i
 	}
 
@@ -574,6 +530,10 @@ program define rdmcplot, rclass
 ** Plot
 ********************************************************************************
 
+	if `count_fail' == `n_cutoffs' {
+		di as error "rdplot failed at every cutoff"
+		exit 2000
+	}
 	if "`nodraw'"==""{
 		if "`noscatter'"=="" & "`nobins'"=="" & "`nopoly'"==""{
 			twoway `scat_plots' `line_plots' `ci_plots', `xline_plots' legend(off)
@@ -587,7 +547,7 @@ program define rdmcplot, rclass
 	}
 	
 	if `count_fail'>0{
-		di as error "Warning: rdrobust could not run in one or more cutoffs."
+		di as error "Warning: rdplot could not run in one or more cutoffs."
 		di as error "See {stata matlist r(c_failed)} for details."
 	}
 	
@@ -595,10 +555,10 @@ program define rdmcplot, rclass
 ** Return values
 ********************************************************************************
 	
-	capture drop rdplot_*
+
 	
 	if `count_fail'>0{
-		return matrix c_failed = c_failed	
+		return matrix c_failed = `c_failed'
 	}	
 	
 	forvalues k=1/`n_cutoffs'{

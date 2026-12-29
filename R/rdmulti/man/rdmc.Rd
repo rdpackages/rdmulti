@@ -53,8 +53,11 @@ rdmc(
 \item{derivvec}{vector of cutoff-specific order of derivatives. See
 \code{rdrobust()} for details.}
 
-\item{pooled_opt}{options to be passed to \code{rdrobust()} to calculate
-pooled estimand.}
+\item{pooled_opt}{named options for the pooled \code{rdrobust()} call, supplied as a string
+of literals such as \code{"h=20, level=99"} or a named list. The pooled
+fit inherits \code{level} and \code{cluster} unless overridden. Use a
+list for computed values and supply observation vectors before applying
+\code{subset}.}
 
 \item{verbose}{displays the output from \code{rdrobust} for estimating the
 pooled estimand.}
@@ -85,8 +88,8 @@ dropped at each cutoff. See \code{rdrobust()} for details.}
 \item{kernelvec}{vector of cutoff-specific kernels. See \code{rdrobust()} for
 details.}
 
-\item{weightsvec}{vector of length equal to the number of cutoffs indicating
-the names of the variables to be used as weights in each cutoff. See \code{rdrobust()} for details.}
+\item{weightsvec}{variable names or numeric weights, with one column shared by all cutoffs
+or one per cutoff. Supply weights before applying \code{subset}.}
 
 \item{bwselectvec}{vector of cutoff-specific bandwidth selection methods. See
 \code{rdrobust()} for details.}
@@ -104,7 +107,7 @@ cutoff. See \code{rdrobust()} for details.}
 \code{rdrobust()} for details.}
 
 \item{bwrestrictvec}{vector indicating whether computed bandwidths are
-restricted to the range or runvar at each cutoff. See \code{rdrobust()} for
+restricted to the range of the running variable at each cutoff. See \code{rdrobust()} for
 details.}
 
 \item{stdvarsvec}{vector indicating whether variables are standardized at
@@ -116,7 +119,10 @@ methods. See \code{rdrobust()} for details.}
 \item{nnmatchvec}{vector of cutoff-specific nearest neighbors for variance
 estimation. See \code{rdrobust()} for details.}
 
-\item{cluster}{cluster ID variable. See \code{rdrobust()} for details.}
+\item{cluster}{cluster ID variable for cutoff-specific and pooled fits. Weighted
+standard errors assume independent cutoff estimates. A warning is issued
+when clusters span cutoffs. Use \code{pooled_opt = list(cluster = NULL)}
+for an unclustered pooled fit.}
 
 \item{ginv.tolvec}{vector of cutoff-specific tolerances for generalized
 inverse calculations. See \code{rdrobust()} for details.}
@@ -143,7 +149,7 @@ p-values and confidence intervals.}
 \item{ci.rb.l}{left limit of robust bias corrected CI for pooled estimate}
 \item{ci.rb.r}{right limit of robust bias corrected CI for pooled estimate}
 \item{hl}{bandwidth to the left of the cutoff for pooled estimate}
-\item{hr}{bandwidth to the right of the cutofffor pooled estimate}
+\item{hr}{bandwidth to the right of the cutoff for pooled estimate}
 \item{Nhl}{sample size within bandwidth to the left of the cutoff for pooled estimate}
 \item{Nhr}{sample size within bandwidth to the right of the cutoff for pooled estimate}
 \item{B}{vector of bias-corrected estimates}
@@ -154,6 +160,10 @@ p-values and confidence intervals.}
 \item{CI}{robust bias-corrected confidence intervals}
 \item{H}{matrix of bandwidths}
 \item{Pv}{vector of robust p-values}
+\item{V_cl}{conventional variances}
+\item{CI_cl}{conventional confidence intervals}
+\item{Pv_cl}{conventional p-values}
+\item{Bbw}{bias bandwidths to the left and right of each cutoff}
 \item{rdrobust.results}{results from rdrobust for pooled estimate}
 \item{cfail}{Cutoffs where rdrobust() encountered problems}
 }

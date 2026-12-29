@@ -129,3 +129,22 @@ assert_allclose(
   quiet(rdmc(data$y, data$x, data$c, covs_mat = covariate, covs_list = list(1, 1)))$Coefs,
   quiet(rdmc(data$y, data$x, data$c, covs_mat = covariate))$Coefs
 )
+
+# level applies to the pooled estimate as well; a level in pooled_opt is kept.
+xc <- data$x - data$c
+pooled <- list(
+  rdmc = function(...) quiet(rdmc(data$y, data$x, data$c, ...)),
+  rdms = function(...) quiet(rdms(data$y, data$x, c(33, 66), xnorm = xc, ...))
+)
+for (f in pooled) {
+  for (level in c(90, 95, 99)) {
+    fit <- rdrobust::rdrobust(data$y, xc, h = 20, level = level)
+    out <- f(level = level, pooled_opt = "h=20")
+    assert_allclose(out$CI[, ncol(out$CI)], fit$ci[3, ])
+    assert_allclose(out$CI_cl[, ncol(out$CI_cl)], fit$ci[1, ])
+  }
+  out <- f(level = 90)
+  assert_allclose(out$CI[, ncol(out$CI)], rdrobust::rdrobust(data$y, xc, level = 90)$ci[3, ])
+  out <- f(level = 90, pooled_opt = "h=20, level=99")
+  assert_allclose(out$CI[, ncol(out$CI)], fit$ci[3, ])
+}

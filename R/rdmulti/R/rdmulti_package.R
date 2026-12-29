@@ -1,6 +1,6 @@
 ###################################################################
 # rdmulti: Robust Local Polynomial Methods for RD designs with Multiple Cutoffs or Multiple Scores
-# !version 2.0.0 15-May-2026
+# !version 2.1.0 29-Dec-2026
 # Authors: Matias Cattaneo, Rocio Titiunik, Gonzalo Vazquez-Bare
 ###################################################################
 

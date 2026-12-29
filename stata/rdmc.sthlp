@@ -1,5 +1,5 @@
 {smcl}
-{* *! version 2.0.0 2026-05-15}{...}
+{* *! version 2.1.0 2026-12-29}{...}
 {viewerjumpto "Syntax" "rdmc##syntax"}{...}
 {viewerjumpto "Description" "rdmc##description"}{...}
 {viewerjumpto "Options" "rdmc##options"}{...}
@@ -98,7 +98,7 @@ See {help rdrobust:rdrobust} for details.{p_end}
 
 {dlgtab:rdrobust Options}
 
-{p 4 8}{cmd:pooled_opt(}{it:string}{cmd:)} specifies the options to be passed to {cmd:rdrobust} to calculate pooled estimates.
+{p 4 8}{cmd:pooled_opt(}{it:string}{cmd:)} specifies the options to be passed to {cmd:rdrobust} to calculate pooled estimates. The pooled fit inherits {cmd:level()} unless {cmd:pooled_opt()} supplies its own level.
 See {help rdrobust:rdrobust} for details.{p_end}
 
 {p 4 8}{cmd:verbose} displays the output from {cmd:rdrobust} for estimating the pooled estimand.{p_end}
@@ -168,7 +168,7 @@ See {help rdrobust:rdrobust} for details.{p_end}
 
 {dlgtab:Variance-Covariance Estimation and Inference}
 
-{p 4 8}{cmd:{opt vce:var}(}{it:string}{cmd:)} a variable of length equal to the number of different cutoffs that specifies the variance-covariance matrix estimation method for {cmd:rdrobust} to calculate cutoff-specific estimates. Current options include {cmd:nn}, {cmd:hc0}, {cmd:hc1}, {cmd:hc2}, {cmd:hc3}, {cmd:cr1}, {cmd:cr2}, and {cmd:cr3}; cluster-robust options include the cluster variable in the same string, for example {cmd:cr2 schoolid}.
+{p 4 8}{cmd:{opt vce:var}(}{it:string}{cmd:)} a variable of length equal to the number of different cutoffs that specifies the variance-covariance matrix estimation method for {cmd:rdrobust} to calculate cutoff-specific estimates. Current options include {cmd:nn}, {cmd:hc0}, {cmd:hc1}, {cmd:hc2}, {cmd:hc3}, {cmd:cr1}, {cmd:cr2}, and {cmd:cr3}; cluster-robust options include the cluster variable in the same string, for example {cmd:cr2 schoolid}. Set the pooled VCE in {cmd:pooled_opt()}. If cluster IDs span cutoffs, weighted standard errors still assume independent cutoff estimates.
 See {help rdrobust:rdrobust} for details.{p_end}
 
 {p 4 8}{cmd:level(}{it:#}{cmd:)} specifies the confidence level for confidence intervals.
@@ -216,26 +216,31 @@ See {help rdrobust:rdrobust} for details.{p_end}
 {synopt:{cmd:e(pv_weight_rb)}}robust bias corrected p-value for weighted estimate {p_end}
 {synopt:{cmd:e(ci_weight_l)}}left limit of robust bias corrected confidence interval for weighted estimate {p_end}
 {synopt:{cmd:e(ci_weight_r)}}right limit of robust bias corrected confidence interval for weighted estimate {p_end}
-{synopt:{cmd:e(N_h_l)}}effective sample size to the left of the cutoff used to estimate weighted estimand {p_end}
-{synopt:{cmd:e(N_h_r)}}effective sample size to the right of the cutoff used to estimate weighted estimand {p_end}
+{synopt:{cmd:e(N_h_l_weight)}}effective sample size to the left of the cutoff used to estimate weighted estimand {p_end}
+{synopt:{cmd:e(N_h_r_weight)}}effective sample size to the right of the cutoff used to estimate weighted estimand {p_end}
 {synopt:{cmd:e(tau_pool)}}pooled estimate {p_end}
-{synopt:{cmd:e(se_rb)}}robust bias corrected s.e. for pooled estimate {p_end}
-{synopt:{cmd:e(pv_rb)}}robust bias corrected p-value {p_end}
-{synopt:{cmd:e(ci_rb_l)}}left limit of robust bias corrected confidence interval {p_end}
-{synopt:{cmd:e(ci_rb_r)}}right limit of robust bias corrected confidence interval {p_end}
+{synopt:{cmd:e(se_pool_rb)}}robust bias corrected s.e. for pooled estimate {p_end}
+{synopt:{cmd:e(pv_pool_rb)}}robust bias corrected p-value for the pooled estimate{p_end}
+{synopt:{cmd:e(ci_pool_l)}}left limit of robust bias corrected confidence interval {p_end}
+{synopt:{cmd:e(ci_pool_r)}}right limit of robust bias corrected confidence interval {p_end}
 {synopt:{cmd:e(h_l)}}bandwidth to the left of the cutoff used to estimate pooled estimand {p_end}
 {synopt:{cmd:e(h_r)}}bandwidth to the right of the cutoff used to estimate pooled estimand {p_end}
-{synopt:{cmd:e(N_h_l)}}sample size within bandwidth to the left of the cutoff used to estimate pooled estimand {p_end}
-{synopt:{cmd:e(N_h_r)}}sample size within bandwidth to the right of the cutoff used to estimate pooled estimand {p_end}
+{synopt:{cmd:e(N_h_l_pool)}}sample size within bandwidth to the left of the cutoff used to estimate pooled estimand {p_end}
+{synopt:{cmd:e(N_h_r_pool)}}sample size within bandwidth to the right of the cutoff used to estimate pooled estimand {p_end}
 
 {p2col 5 20 24 2: Matrices}{p_end}
-{synopt:{cmd:e(b)}}bias-corrected coefficient vector{p_end}
-{synopt:{cmd:e(V)}}robust variance-covariance matrix of the estimators{p_end}
+{synopt:{cmd:e(b)}}bias-corrected coefficients, or conventional coefficients with {cmd:conventional}{p_end}
+{synopt:{cmd:e(V)}}diagonal matrix of marginal variances for {cmd:e(b)}. Cross-estimate covariances are not estimated{p_end}
 {synopt:{cmd:e(coefs)}}conventional coefficient vector{p_end}
 {synopt:{cmd:e(pv_rb)}}robust p-value vector{p_end}
 {synopt:{cmd:e(CI_rb)}}bias-corrected confidence intervals{p_end}
-{synopt:{cmd:e(H)}}vector of bandwidths at each side of each cutoff{p_end}
-{synopt:{cmd:e(weights)}}vector of weights for each cutoff-specific estimate{p_end}
+{synopt:{cmd:e(H)}}estimation bandwidths on each side{p_end}
+{synopt:{cmd:e(B)}}bias bandwidths on each side{p_end}
+{synopt:{cmd:e(SE_rb)}}robust standard errors{p_end}
+{synopt:{cmd:e(SE_cl)}}conventional standard errors{p_end}
+{synopt:{cmd:e(CI_cl)}}conventional confidence intervals{p_end}
+{synopt:{cmd:e(pv_cl)}}conventional p-values{p_end}
+{synopt:{cmd:e(weights)}}effective sample shares for successful fits. Weighted inference assumes independent cutoff estimates{p_end}
 {synopt:{cmd:e(sampsis)}}vector of sample sizes at each side of each cutoff{p_end}
 {synopt:{cmd:e(c_failed)}}vector of cutoffs at which rdrobust encountered problems{p_end}
 
